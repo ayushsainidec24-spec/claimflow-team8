@@ -1,0 +1,15 @@
+spring:
+  rabbitmq:
+    listener:
+      simple:
+        auto-startup: false
+app:
+  rabbitmq:
+    listener:
+      enabled: false
+management:
+  health:
+    redis:
+      enabled: false
+    rabbit:
+      enabled: false
