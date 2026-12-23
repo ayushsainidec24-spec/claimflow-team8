@@ -25,7 +25,7 @@ jobs:
       - name: Run unit tests (before Flyway migrations exist)
         if: hashFiles('backend/src/main/resources/db/migration/*.sql') == ''
         working-directory: backend
-        run: ./mvnw -B test -Dtest="MemberCsvParserTest,MemberLoaderServiceTest"
+        run: ./mvnw -B test -Dtest="!TenantAndLoaderIntegrationTest,!ClaimflowApiApplicationTests"
 
       - name: Run full backend and Testcontainers tests
         if: hashFiles('backend/src/main/resources/db/migration/*.sql') != ''

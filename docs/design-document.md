@@ -52,7 +52,9 @@ Any disallowed transition throws a domain validation error (`400`/`409`) regardl
   4. **Sum Insured Cap:** `final_approved = min(admissible - copay, available_sum_insured + current_claim_held_amount)`.
 
 ## 5. Concurrency & Measurable Targets
-- **Gap-free Claim Numbering:** Row-level pessimistic lock (`SELECT ... FOR UPDATE`) on `claim_sequences` per `(company_id, branch_id, financial_year)` inside the registration transaction ensures 20 concurrent requests receive 20 consecutive numbers with zero gaps or duplicates.
+- **Gap-free Claim Numbering (`<BRANCH_CODE>-<YYYY-YY>-<000001>`, e.g. `HYD-BEG-2026-27-000001`):**
+  - *Format:* Branch code + Indian financial year (`Apr–Mar`) + 6-digit zero-padded sequence.
+  - *Locked Counter Table vs DB Sequence (`DEC-003`):* We chose a **locked counter table (`claim_sequences`)** with `INSERT ... ON CONFLICT DO NOTHING` and row-level `SELECT ... FOR UPDATE` (`PESSIMISTIC_WRITE`) inside the claim registration transaction rather than a PostgreSQL `SEQUENCE`, because PostgreSQL sequences do not roll back on failed transactions and would leave sequence gaps (violating R9 / Acceptance #3). With `claim_sequences`, 20 parallel registrations receive 20 consecutive numbers with zero gaps and zero duplicates.
 - **Sum Insured Hold Safety:** Row-level pessimistic lock (`SELECT ... FOR UPDATE`) on `families` (or `members` for individual policies) during initial approval, enhancement, and final approval guarantees concurrent claims for one family cannot exceed `sum_insured_paise`.
 - **Measurable Non-Functional Targets (Section 10):**
   - Open claim detail response time: `< 2 seconds` (p95) under 150 concurrent users.

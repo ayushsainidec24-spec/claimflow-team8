@@ -37,6 +37,28 @@ public class ClaimStageHistory {
     @Column(name = "transitioned_at", nullable = false, updatable = false)
     private Instant transitionedAt = Instant.now();
 
+    public ClaimStageHistory() {}
+
+    public ClaimStageHistory(
+        Long companyId,
+        Long claimId,
+        ClaimStage fromStage,
+        ClaimStage toStage,
+        Long actorUserId,
+        Long branchId,
+        String reason,
+        Instant transitionedAt
+    ) {
+        this.companyId = companyId;
+        this.claimId = claimId;
+        this.fromStage = fromStage;
+        this.toStage = toStage;
+        this.actorUserId = actorUserId;
+        this.branchId = branchId;
+        this.reason = reason;
+        this.transitionedAt = transitionedAt != null ? transitionedAt : Instant.now();
+    }
+
     public Long getId() { return id; }
     public Long getCompanyId() { return companyId; }
     public Long getClaimId() { return claimId; }

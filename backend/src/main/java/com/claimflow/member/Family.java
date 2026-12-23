@@ -46,5 +46,7 @@ public class Family {
     public long getSumInsuredPaise() { return sumInsuredPaise; }
     public void setSumInsuredPaise(long sumInsuredPaise) { this.sumInsuredPaise = sumInsuredPaise; }
     public long getHeldAmountPaise() { return heldAmountPaise; }
+    public void setHeldAmountPaise(long heldAmountPaise) { this.heldAmountPaise = heldAmountPaise; }
     public long getUsedAmountPaise() { return usedAmountPaise; }
+    public void setUsedAmountPaise(long usedAmountPaise) { this.usedAmountPaise = usedAmountPaise; }
 }
