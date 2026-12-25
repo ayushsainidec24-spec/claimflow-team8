@@ -1,0 +1,19 @@
+Client Data File Columns — AMT_MEMBERS_17NOV.csv
+=================================================
+Observed total lines: 32,657 (1 header + 32,656 data rows)
+
+Exact column order from AMT_MEMBERS_17NOV.csv:
+1.  MEMBER_ID
+2.  POLICY_NO
+3.  INSURER
+4.  CORPORATE
+5.  MEMBER_NAME   (PII — never log or commit)
+6.  RELATION
+7.  DOB
+8.  SUM_INSURED
+9.  ROOM_LIMIT
+10. START_DT
+11. END_DT
+12. COPAY
+13. MOBILE        (PII — never log or commit)
+14. EMP_NO
