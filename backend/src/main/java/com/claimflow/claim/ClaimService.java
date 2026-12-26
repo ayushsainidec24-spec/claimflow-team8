@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -34,9 +35,17 @@ public class ClaimService {
         ClaimStage stage,
         long heldAmountPaise,
         long finalApprovedPaise,
-        Instant registeredAt
+        Instant registeredAt,
+        Instant firstResponseAt,
+        long queryPausedSeconds,
+        Long netFirstResponseSeconds
     ) {
         static ClaimSummary from(Claim c) {
+            Long netSeconds = null;
+            if (c.getFirstResponseAt() != null && c.getRegisteredAt() != null) {
+                long gross = Duration.between(c.getRegisteredAt(), c.getFirstResponseAt()).getSeconds();
+                netSeconds = Math.max(0L, gross - c.getQueryPausedSeconds());
+            }
             return new ClaimSummary(
                 c.getId(),
                 c.getClaimNumber(),
@@ -45,7 +54,10 @@ public class ClaimService {
                 c.getStage(),
                 c.getHeldAmountPaise(),
                 c.getFinalApprovedPaise(),
-                c.getRegisteredAt()
+                c.getRegisteredAt(),
+                c.getFirstResponseAt(),
+                c.getQueryPausedSeconds(),
+                netSeconds
             );
         }
     }

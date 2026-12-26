@@ -106,14 +106,25 @@ public class Claim {
     public ClaimStage getStage() { return stage; }
     public void setStage(ClaimStage stage) { this.stage = stage; }
     public long getInitialApprovedPaise() { return initialApprovedPaise; }
+    public void setInitialApprovedPaise(long initialApprovedPaise) { this.initialApprovedPaise = initialApprovedPaise; }
     public long getEnhancementApprovedPaise() { return enhancementApprovedPaise; }
+    public void setEnhancementApprovedPaise(long enhancementApprovedPaise) { this.enhancementApprovedPaise = enhancementApprovedPaise; }
     public long getHeldAmountPaise() { return heldAmountPaise; }
+    public void setHeldAmountPaise(long heldAmountPaise) { this.heldAmountPaise = heldAmountPaise; }
     public long getFinalApprovedPaise() { return finalApprovedPaise; }
+    public void setFinalApprovedPaise(long finalApprovedPaise) { this.finalApprovedPaise = finalApprovedPaise; }
     public Instant getRegisteredAt() { return registeredAt; }
+    public void setRegisteredAt(Instant registeredAt) { this.registeredAt = registeredAt; }
     public Instant getFirstResponseAt() { return firstResponseAt; }
+    public void setFirstResponseAt(Instant firstResponseAt) { this.firstResponseAt = firstResponseAt; }
     public long getQueryPausedSeconds() { return queryPausedSeconds; }
+    public void setQueryPausedSeconds(long queryPausedSeconds) { this.queryPausedSeconds = queryPausedSeconds; }
     public Instant getClosedAt() { return closedAt; }
+    public void setClosedAt(Instant closedAt) { this.closedAt = closedAt; }
     public String getCancelledReason() { return cancelledReason; }
+    public void setCancelledReason(String cancelledReason) { this.cancelledReason = cancelledReason; }
     public Long getCreatedBy() { return createdBy; }
     public void setCreatedBy(Long createdBy) { this.createdBy = createdBy; }
+    public Instant getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
 }

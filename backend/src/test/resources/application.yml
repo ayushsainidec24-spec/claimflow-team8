@@ -7,6 +7,11 @@ app:
   rabbitmq:
     listener:
       enabled: false
+  jwt:
+    secret: test-only-secret-key-at-least-32-characters-long
+    expiration-ms: 43200000
+  cors:
+    allowed-origins: http://localhost:5173
 management:
   health:
     redis:
