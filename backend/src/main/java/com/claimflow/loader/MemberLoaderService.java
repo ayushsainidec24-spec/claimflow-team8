@@ -121,9 +121,26 @@ public class MemberLoaderService {
         LocalDate today = LocalDate.now();
 
         Map<String, Insurer> insurerCache = new HashMap<>();
+        for (Insurer ins : insurerRepository.findByCompanyId(companyId)) {
+            insurerCache.put(ins.getCode(), ins);
+        }
         Map<String, Corporate> corporateCache = new HashMap<>();
+        for (Corporate corp : corporateRepository.findByCompanyId(companyId)) {
+            corporateCache.put(corp.getCode(), corp);
+        }
         Map<String, Policy> policyCache = new HashMap<>();
+        for (Policy pol : policyRepository.findByCompanyId(companyId)) {
+            policyCache.put(pol.getPolicyNo(), pol);
+        }
         Map<String, Family> familyCache = new HashMap<>();
+        for (Family fam : familyRepository.findByCompanyId(companyId)) {
+            familyCache.put(fam.getPolicyId() + "::" + fam.getFamilyKey(), fam);
+        }
+        Map<String, Member> memberCache = new HashMap<>();
+        for (Member existingMember : memberRepository.findByCompanyId(companyId)) {
+            memberCache.put(existingMember.getMemberCode(), existingMember);
+        }
+        Map<String, Member> dirtyMembers = new LinkedHashMap<>();
         Set<String> seenMemberCodes = new HashSet<>();
 
         CSVFormat format = CSVFormat.DEFAULT.builder()
@@ -149,7 +166,7 @@ public class MemberLoaderService {
                 try {
                     String status = processSingleRecord(
                         companyId, rec, today, rowReport,
-                        insurerCache, corporateCache, policyCache, familyCache, seenMemberCodes
+                        insurerCache, corporateCache, policyCache, familyCache, memberCache, dirtyMembers, seenMemberCodes
                     );
                     if (STATUS_LOADED.equals(status)) {
                         loaded++;
@@ -167,6 +184,9 @@ public class MemberLoaderService {
             throw new IllegalStateException("Failed to parse member CSV", ex);
         }
 
+        if (!dirtyMembers.isEmpty()) {
+            memberRepository.saveAll(dirtyMembers.values());
+        }
         rowRepository.saveAll(rowReports);
         batch.setTotalRows(total);
         batch.setLoadedCount(loaded);
@@ -186,6 +206,8 @@ public class MemberLoaderService {
         Map<String, Corporate> corporateCache,
         Map<String, Policy> policyCache,
         Map<String, Family> familyCache,
+        Map<String, Member> memberCache,
+        Map<String, Member> dirtyMembers,
         Set<String> seenMemberCodes
     ) {
         String memberCode = requireField(rec, "MEMBER_ID", 80);
@@ -235,59 +257,46 @@ public class MemberLoaderService {
         int copay = MemberCsvParser.parseCopay(getField(rec, "COPAY"), corrections);
         String familyKey = truncate(MemberCsvParser.deriveFamilyKey(getField(rec, "EMP_NO"), memberCode, corrections), 80);
 
-        Insurer insurer = insurerCache.computeIfAbsent(insurerCode, code ->
-            insurerRepository.findByCompanyIdAndCode(companyId, code)
-                .orElseGet(() -> {
-                    Insurer ins = new Insurer();
-                    ins.setCompanyId(companyId);
-                    ins.setCode(code);
-                    ins.setName(insurerRaw);
-                    return insurerRepository.save(ins);
-                })
-        );
+        Insurer insurer = insurerCache.computeIfAbsent(insurerCode, code -> {
+            Insurer ins = new Insurer();
+            ins.setCompanyId(companyId);
+            ins.setCode(code);
+            ins.setName(insurerRaw);
+            return insurerRepository.save(ins);
+        });
 
-        Corporate corporate = corporateCache.computeIfAbsent(corpCode, code ->
-            corporateRepository.findByCompanyIdAndCode(companyId, code)
-                .orElseGet(() -> {
-                    Corporate corp = new Corporate();
-                    corp.setCompanyId(companyId);
-                    corp.setCode(code);
-                    corp.setName(corporateRaw);
-                    return corporateRepository.save(corp);
-                })
-        );
+        Corporate corporate = corporateCache.computeIfAbsent(corpCode, code -> {
+            Corporate corp = new Corporate();
+            corp.setCompanyId(companyId);
+            corp.setCode(code);
+            corp.setName(corporateRaw);
+            return corporateRepository.save(corp);
+        });
 
-        Policy policy = policyCache.computeIfAbsent(policyNo, pNo ->
-            policyRepository.findByCompanyIdAndPolicyNo(companyId, pNo)
-                .orElseGet(() -> {
-                    Policy p = new Policy();
-                    p.setCompanyId(companyId);
-                    p.setInsurerId(insurer.getId());
-                    p.setCorporateId(corporate.getId());
-                    p.setPolicyNo(pNo);
-                    p.setPolicyType("FLOATER");
-                    p.setStartDate(startDt);
-                    p.setEndDate(endDt);
-                    return policyRepository.save(p);
-                })
-        );
+        Policy policy = policyCache.computeIfAbsent(policyNo, pNo -> {
+            Policy p = new Policy();
+            p.setCompanyId(companyId);
+            p.setInsurerId(insurer.getId());
+            p.setCorporateId(corporate.getId());
+            p.setPolicyNo(pNo);
+            p.setPolicyType("FLOATER");
+            p.setStartDate(startDt);
+            p.setEndDate(endDt);
+            return policyRepository.save(p);
+        });
 
         String familyCacheKey = policy.getId() + "::" + familyKey;
-        Family family = familyCache.computeIfAbsent(familyCacheKey, k ->
-            familyRepository.findByCompanyIdAndPolicyIdAndFamilyKey(companyId, policy.getId(), familyKey)
-                .orElseGet(() -> {
-                    Family f = new Family();
-                    f.setCompanyId(companyId);
-                    f.setPolicyId(policy.getId());
-                    f.setFamilyKey(familyKey);
-                    f.setEmpNo(truncate(getField(rec, "EMP_NO"), 80));
-                    f.setSumInsuredPaise(sumInsured.paise());
-                    return familyRepository.save(f);
-                })
-        );
+        Family family = familyCache.computeIfAbsent(familyCacheKey, k -> {
+            Family f = new Family();
+            f.setCompanyId(companyId);
+            f.setPolicyId(policy.getId());
+            f.setFamilyKey(familyKey);
+            f.setEmpNo(truncate(getField(rec, "EMP_NO"), 80));
+            f.setSumInsuredPaise(sumInsured.paise());
+            return familyRepository.save(f);
+        });
 
-        Member member = memberRepository.findByCompanyIdAndMemberCode(companyId, memberCode)
-            .orElseGet(Member::new);
+        Member member = memberCache.computeIfAbsent(memberCode, code -> new Member());
         member.setCompanyId(companyId);
         member.setPolicyId(policy.getId());
         member.setFamilyId(family.getId());
@@ -303,7 +312,7 @@ public class MemberLoaderService {
         member.setCopayPercent(copay);
         member.setCoverStartDate(startDt);
         member.setCoverEndDate(endDt);
-        memberRepository.save(member);
+        dirtyMembers.put(memberCode, member);
 
         String note = MemberCsvParser.joinCorrections(corrections);
         if (note != null) {

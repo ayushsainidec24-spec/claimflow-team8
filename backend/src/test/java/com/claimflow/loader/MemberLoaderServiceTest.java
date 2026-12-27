@@ -63,21 +63,24 @@ class MemberLoaderServiceTest {
             }
             return list;
         });
-        lenient().when(insurerRepository.findByCompanyIdAndCode(any(), any())).thenReturn(Optional.empty());
+        lenient().when(insurerRepository.findByCompanyId(any())).thenReturn(List.of());
         lenient().when(insurerRepository.save(any())).thenAnswer(inv -> assignId(inv.getArgument(0)));
-        lenient().when(corporateRepository.findByCompanyIdAndCode(any(), any())).thenReturn(Optional.empty());
+        lenient().when(corporateRepository.findByCompanyId(any())).thenReturn(List.of());
         lenient().when(corporateRepository.save(any())).thenAnswer(inv -> assignId(inv.getArgument(0)));
-        lenient().when(policyRepository.findByCompanyIdAndPolicyNo(any(), any())).thenReturn(Optional.empty());
+        lenient().when(policyRepository.findByCompanyId(any())).thenReturn(List.of());
         lenient().when(policyRepository.save(any())).thenAnswer(inv -> assignId(inv.getArgument(0)));
-        lenient().when(familyRepository.findByCompanyIdAndPolicyIdAndFamilyKey(any(), any(), any())).thenReturn(Optional.empty());
+        lenient().when(familyRepository.findByCompanyId(any())).thenReturn(List.of());
         lenient().when(familyRepository.save(any())).thenAnswer(inv -> assignId(inv.getArgument(0)));
-        lenient().when(memberRepository.findByCompanyIdAndMemberCode(any(), any())).thenAnswer(inv ->
-            Optional.ofNullable(membersByCode.get(inv.getArgument(0) + "::" + inv.getArgument(1)))
-        );
-        lenient().when(memberRepository.save(any())).thenAnswer(inv -> {
-            Member m = assignId(inv.getArgument(0));
-            membersByCode.put(m.getCompanyId() + "::" + m.getMemberCode(), m);
-            return m;
+        lenient().when(memberRepository.findByCompanyId(any())).thenReturn(List.of());
+        lenient().when(memberRepository.saveAll(any())).thenAnswer(inv -> {
+            Iterable<Member> saved = inv.getArgument(0);
+            List<Member> out = new ArrayList<>();
+            for (Member m : saved) {
+                assignId(m);
+                membersByCode.put(m.getCompanyId() + "::" + m.getMemberCode(), m);
+                out.add(m);
+            }
+            return out;
         });
 
         loaderService = new MemberLoaderService(
@@ -139,7 +142,7 @@ class MemberLoaderServiceTest {
         assertThat(second.getId()).isEqualTo(first.getId());
         assertThat(second.getTotalRows()).isEqualTo(1);
         assertThat(savesAfterSecond).isEqualTo(savesAfterFirst);
-        verify(memberRepository, times(1)).save(any());
+        verify(memberRepository, times(1)).saveAll(any());
     }
 
     @Test
