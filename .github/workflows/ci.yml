@@ -18,22 +18,21 @@ jobs:
           java-version: "21"
           distribution: "temurin"
           cache: "maven"
+          cache-dependency-path: backend/pom.xml
 
       - name: Make mvnw executable
         run: chmod +x backend/mvnw
 
-      - name: Run unit tests (before Flyway migrations exist)
-        if: hashFiles('backend/src/main/resources/db/migration/*.sql') == ''
+      - name: Run backend tests
         working-directory: backend
-        run: ./mvnw -B test -Dtest="!TenantAndLoaderIntegrationTest,!ClaimflowApiApplicationTests"
-
-      - name: Run full backend and Testcontainers tests
-        if: hashFiles('backend/src/main/resources/db/migration/*.sql') != ''
-        working-directory: backend
-        run: ./mvnw -B test
+        run: |
+          if ls src/main/resources/db/migration/*.sql >/dev/null 2>&1; then
+            ./mvnw -B test
+          else
+            ./mvnw -B test -Dtest="!TenantAndLoaderIntegrationTest,!ClaimflowApiApplicationTests"
+          fi
 
   frontend-build:
-    if: hashFiles('frontend/package.json') != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,8 +42,12 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Install dependencies and build
-        working-directory: frontend
+      - name: Install dependencies and build (when frontend exists)
         run: |
-          npm install
-          npm run build
+          if [ -f frontend/package.json ]; then
+            cd frontend
+            npm install
+            npm run build
+          else
+            echo "Frontend not added yet; skipping frontend build."
+          fi

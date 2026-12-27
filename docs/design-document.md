@@ -41,15 +41,21 @@ Any disallowed transition throws a domain validation error (`400`/`409`) regardl
 
 ## 4. Money, Rounding & Final Bill Calculation
 - **Storage:** All monetary amounts are stored as **whole paise (`BIGINT` / `long`)** on the server; never `float` or `double`.
-- **Rounding Rule:** Standard **HALF_UP** rounding to the nearest rupee (100 paise) at the final deduction/co-pay step as required by Rule 4.
+- **Documented Rounding Rule (Annexure A.3 & Business Rule 4):**
+  - Proportionate deductions use exact `BigDecimal` rational arithmetic (`admissibleRupees = billedRupees * roomLimitPerDay / roomChargedPerDay`) and round **`HALF_UP` to the nearest whole rupee** (`100` paise) per line item so every line in the Final Bill Processing Sheet matches hand calculation to the rupee.
+  - Co-pay (`totalAdmissibleRupees * copayPercent / 100`) is also rounded **`HALF_UP` to the nearest whole rupee** (`100` paise).
 - **Calculation Order (per line item & claim total):**
-  1. **Non-payable deduction:** Items matching the non-payable list are deducted 100% (`admissible = 0`).
+  1. **Non-payable deduction:** Items matching the non-payable list are deducted 100% (`admissible = 0`, reason `Non-payable`).
   2. **Room-rent limit & proportionate deduction:**
-     - If `room_charged_per_day > room_limit_per_day`, `proportion = room_limit_per_day / room_charged_per_day` (computed with high-precision `BigDecimal`, scale 6, before multiplying associated line items).
-     - Excess room rent is deducted; associated charges are reduced using `proportion`.
+     - Room limit per day is resolved from `member.room_limit_type`: `FIXED_PAISE`, `PERCENT` (`1%` normal room, `2%` ICU of sum insured), or `NO_LIMIT` (`SINGLE_AC` uses explicit room tariff when provided).
+     - If `room_charged_per_day > room_limit_per_day`, room rent is capped (`Above limit`), and associated categories (`ICU`, `PROFESSIONAL_FEES`, `INVESTIGATIONS`, `OTHER`) are reduced by `limit / charged` (`Proportionate`).
      - **Pharmacy** and **Consumables** are never reduced in proportion (Rule 3).
-  3. **Co-pay:** Applied to total admissible amount after all deductions (`copay = round(admissible * copay_percent / 100)`).
-  4. **Sum Insured Cap:** `final_approved = min(admissible - copay, available_sum_insured + current_claim_held_amount)`.
+  3. **Co-pay:** Applied to total admissible amount after all deductions (`after_copay = total_admissible - copay`).
+  4. **Sum Insured Cap:** `final_approved = min(after_copay, family_sum_insured - used - other_claims_held)`. Patient payable = `total_billed - final_approved`.
+- **Verified Review Cases (Matching Hand Calculations to the Rupee):**
+  1. *AMT Format Sheet Case (`4` days, limit `₹3,000/day`, charged `₹5,000/day` -> `0.6` proportion):* Room `₹20,000 -> ₹12,000`, Surgeon `₹45,000 -> ₹27,000`, Gloves/masks (non-payable) `₹1,850 -> ₹0`, Medicines `₹12,400 -> ₹12,400`; total admissible `₹51,400`, `10%` co-pay `₹5,140`, final approved **`₹46,260`**, patient payable **`₹32,990`**.
+  2. *`1%` Sum Insured Limit + `HALF_UP` Rounding (`3` days, `1%` of `₹3,00,000` = `₹3,000/day`, charged `₹4,000/day` -> `0.75` proportion):* Room `₹12,000 -> ₹9,000`, Investigations `₹5,555 -> ₹4,166.25` (`₹4,166`), Consumables `₹3,000 -> ₹3,000`, Admission kit (non-payable) `₹500 -> ₹0`; total admissible `₹16,166`, `15%` co-pay `₹2,424.90` (`₹2,425`), final approved **`₹13,741`**, patient payable **`₹7,314`**.
+  3. *Sum Insured Exhaustion Cap (`NO_LIMIT`, family SI `₹2,00,000`, used `₹1,50,000`, other claim hold `₹20,000` -> `₹30,000` left):* Bill admissible `₹80,000`, `10%` co-pay `₹8,000` -> `₹72,000` after co-pay, capped at remaining SI **`₹30,000`**, patient payable **`₹50,000`**.
 
 ## 5. Concurrency & Measurable Targets
 - **Gap-free Claim Numbering (`<BRANCH_CODE>-<YYYY-YY>-<000001>`, e.g. `HYD-BEG-2026-27-000001`):**
