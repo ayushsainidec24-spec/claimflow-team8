@@ -1,0 +1,6 @@
+{
+  "name": "ClaimFlow",
+  "description": "Enterprise cashless health claims platform for TPAs, insurers, and network hospitals with line-by-line final bill adjudication, immutable audit trails, and role-based access control.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

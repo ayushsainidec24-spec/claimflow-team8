@@ -1,0 +1,170 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  /* Semantic Status Colors */
+  --color-success: #2E7D32;
+  --color-on-success: #FFFFFF;
+  --color-success-container: #E8F5E9;
+  --color-on-success-container: #1B5E20;
+
+  --color-warning: #ED6C02;
+  --color-on-warning: #2B2B2B;
+  --color-warning-container: #FFF3E0;
+  --color-on-warning-container: #8A3C00;
+
+  --color-info: #0288D1;
+  --color-on-info: #1A1A1A;
+  --color-info-container: #E1F5FE;
+  --color-on-info-container: #01579B;
+
+  /* Light Palette */
+  --color-light-primary: #1565C0;
+  --color-light-on-primary: #FFFFFF;
+  --color-light-primary-container: #D6E3FF;
+  --color-light-on-primary-container: #003063;
+  --color-light-secondary: #1976D2;
+  --color-light-on-secondary: #FFFFFF;
+  --color-light-secondary-container: #EBF1FF;
+  --color-light-on-secondary-container: #004786;
+  --color-light-error: #D32F2F;
+  --color-light-on-error: #FFFFFF;
+  --color-light-error-container: #FFEBEE;
+  --color-light-on-error-container: #93000A;
+  --color-light-background: #F5F7FA;
+  --color-light-on-background: #191C21;
+  --color-light-surface: #FFFFFF;
+  --color-light-surface-dim: #E7E8F0;
+  --color-light-surface-bright: #FFFFFF;
+  --color-light-surface-container-lowest: #FFFFFF;
+  --color-light-surface-container-low: #F5F7FA;
+  --color-light-surface-container: #ECEDF6;
+  --color-light-surface-container-high: #E1E2EA;
+  --color-light-on-surface: #191C21;
+  --color-light-on-surface-variant: #424752;
+  --color-light-outline: #727783;
+  --color-light-outline-variant: #D0D5DD;
+
+  /* Dark Palette */
+  --color-dark-primary: #A9C7FF;
+  --color-dark-on-primary: #003063;
+  --color-dark-primary-container: #1565C0;
+  --color-dark-on-primary-container: #DAE5FF;
+  --color-dark-secondary: #A5C8FF;
+  --color-dark-on-secondary: #00315F;
+  --color-dark-secondary-container: #004786;
+  --color-dark-on-secondary-container: #D4E3FF;
+  --color-dark-error: #FFB4AB;
+  --color-dark-on-error: #690005;
+  --color-dark-error-container: #93000A;
+  --color-dark-on-error-container: #FFDAD6;
+  --color-dark-background: #111319;
+  --color-dark-on-background: #E1E2EA;
+  --color-dark-surface: #191C21;
+  --color-dark-surface-dim: #111319;
+  --color-dark-surface-bright: #37393F;
+  --color-dark-surface-container-lowest: #0B0E14;
+  --color-dark-surface-container-low: #191C21;
+  --color-dark-surface-container: #1D2025;
+  --color-dark-surface-container-high: #272A30;
+  --color-dark-on-surface: #E1E2EA;
+  --color-dark-on-surface-variant: #C2C6D4;
+  --color-dark-outline: #8C919D;
+  --color-dark-outline-variant: #2E333D;
+
+  /* Border Radii */
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+
+  /* Spacing Tokens */
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 32px;
+  --spacing-section: 48px;
+  --spacing-page-margin: 24px;
+
+  /* Typography */
+  --font-display: "Hubot Sans", sans-serif;
+  --font-headline: "Hubot Sans", sans-serif;
+  --font-title: "Commissioner", sans-serif;
+  --font-body: "Commissioner", sans-serif;
+  --font-label: "Commissioner", sans-serif;
+  --font-mono: "Chivo Mono", monospace;
+
+  /* Font Sizes */
+  --text-display-lg: 44px;
+  --text-display-lg--line-height: 52px;
+  --text-display-lg--letter-spacing: -0.5px;
+  --text-display-lg--font-weight: 700;
+
+  --text-display-lg-mobile: 32px;
+  --text-display-lg-mobile--line-height: 40px;
+  --text-display-lg-mobile--letter-spacing: -0.25px;
+  --text-display-lg-mobile--font-weight: 700;
+
+  --text-headline-lg: 28px;
+  --text-headline-lg--line-height: 34px;
+  --text-headline-lg--letter-spacing: -0.25px;
+  --text-headline-lg--font-weight: 700;
+
+  --text-headline-md: 22px;
+  --text-headline-md--line-height: 28px;
+  --text-headline-md--letter-spacing: -0.1px;
+  --text-headline-md--font-weight: 600;
+
+  --text-title-lg: 18px;
+  --text-title-lg--line-height: 24px;
+  --text-title-lg--font-weight: 600;
+
+  --text-title-md: 15px;
+  --text-title-md--line-height: 22px;
+  --text-title-md--font-weight: 600;
+
+  --text-body-lg: 16px;
+  --text-body-lg--line-height: 24px;
+  --text-body-lg--font-weight: 400;
+
+  --text-body-md: 14px;
+  --text-body-md--line-height: 20px;
+  --text-body-md--font-weight: 400;
+
+  --text-body-sm: 12px;
+  --text-body-sm--line-height: 16px;
+  --text-body-sm--font-weight: 400;
+
+  --text-label-lg: 14px;
+  --text-label-lg--line-height: 20px;
+  --text-label-lg--font-weight: 600;
+
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 16px;
+  --text-label-sm--letter-spacing: 0.3px;
+  --text-label-sm--font-weight: 600;
+
+  --text-mono-md: 13px;
+  --text-mono-md--line-height: 18px;
+  --text-mono-md--font-weight: 500;
+}
+
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+@media print {
+  aside, header, .no-print {
+    display: none !important;
+  }
+}
