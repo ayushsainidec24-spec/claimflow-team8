@@ -1,8 +1,11 @@
 package com.claimflow;
 
+import com.claimflow.auth.TenantPrincipal;
 import com.claimflow.auth.UserAccountRepository;
 import com.claimflow.claim.Claim;
+import com.claimflow.claim.ClaimRegistrationService;
 import com.claimflow.claim.ClaimRepository;
+import com.claimflow.claim.ClaimService;
 import com.claimflow.claim.ClaimStage;
 import com.claimflow.loader.MemberLoadBatch;
 import com.claimflow.loader.MemberLoaderService;
@@ -23,6 +26,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -56,6 +63,9 @@ class TenantAndLoaderIntegrationTest {
 
     @Autowired
     private ClaimRepository claimRepository;
+
+    @Autowired
+    private ClaimRegistrationService claimRegistrationService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -146,6 +156,69 @@ class TenantAndLoaderIntegrationTest {
 
         assertThat(second.getId()).isEqualTo(first.getId());
         assertThat(countAfterSecond).isEqualTo(countAfterFirst);
+    }
+
+    @Test
+    void twentyParallelRegistrationsInPostgresProduceTwentyConsecutiveNumbers() throws Exception {
+        Long horizonId = organisationRepository.findByCode("HORIZON_DEMO").orElseThrow().getId();
+        String csv = """
+            MEMBER_ID,EMP_NO,POLICY_NO,INSURER,CORPORATE,MEMBER_NAME,MOBILE,RELATION,DOB,SUM_INSURED,ROOM_LIMIT,START_DT,END_DT,COPAY
+            SYNTH-CONC-1,EMP-C1,POL-CONC-1,INS-CONC,Conc Corp,Conc Member,9000000099,SELF,1990-01-01,500000,1%,2026-04-01,2027-03-31,0
+            """;
+        memberLoaderService.loadCsv(horizonId, "conc.csv", csv.getBytes(StandardCharsets.UTF_8));
+
+        Long memberId = memberRepository.findByCompanyIdAndMemberCode(horizonId, "SYNTH-CONC-1").orElseThrow().getId();
+        Long branchId = jdbcTemplate.queryForObject(
+            "SELECT id FROM branches WHERE company_id = ? LIMIT 1", Long.class, horizonId);
+        Long userId = userAccountRepository.findByCompanyIdAndEmailIgnoreCase(horizonId, "desk@horizondemo.demo")
+            .orElseThrow().getId();
+        Long hospitalId = jdbcTemplate.queryForObject(
+            "INSERT INTO network_hospitals (company_id, code, name, city) VALUES (?, 'HOSP-CONC-1', 'Conc Hospital', 'Bengaluru') ON CONFLICT (company_id, code) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+            Long.class, horizonId
+        );
+
+        TenantPrincipal principal = new TenantPrincipal(
+            userId, horizonId, "HORIZON_DEMO", "Horizon Demo", branchId,
+            "DESK_EXECUTIVE", null, "desk@horizondemo.demo", "Horizon Desk"
+        );
+
+        int threads = 20;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<String>> futures = new ArrayList<>();
+
+        for (int i = 0; i < threads; i++) {
+            futures.add(pool.submit(() -> {
+                ready.countDown();
+                start.await(10, TimeUnit.SECONDS);
+                ClaimService.ClaimSummary created = claimRegistrationService.registerClaim(
+                    principal,
+                    new ClaimRegistrationService.RegisterClaimRequest(
+                        memberId, hospitalId, LocalDate.of(2026, 12, 20), "Concurrent Test", "Observation"
+                    )
+                );
+                return created.claimNumber();
+            }));
+        }
+
+        assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+        start.countDown();
+
+        List<String> numbers = new ArrayList<>();
+        for (Future<String> future : futures) {
+            numbers.add(future.get(15, TimeUnit.SECONDS));
+        }
+        pool.shutdown();
+
+        List<String> expected = new ArrayList<>();
+        for (int seq = 1; seq <= 20; seq++) {
+            expected.add("BLR-HQ-2026-27-%06d".formatted(seq));
+        }
+
+        assertThat(numbers).hasSize(20);
+        assertThat(new HashSet<>(numbers)).hasSize(20);
+        assertThat(numbers).containsExactlyInAnyOrderElementsOf(expected);
     }
 
     private String login(String companyCode, String email, String password) throws Exception {

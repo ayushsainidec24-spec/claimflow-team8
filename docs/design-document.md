@@ -71,3 +71,16 @@ Any disallowed transition throws a domain validation error (`400`/`409`) regardl
 1. **Dirty CSV Data (`AMT_MEMBERS_17NOV.csv`):** Inconsistent dates, corporate names, blank `EMP_NO`, and ambiguous `SINGLE AC` / floater flags. *Mitigation:* Deterministic parser with explicit correction rules, idempotent batch checksums, and a full 32,656-row reconciliation report.
 2. **Open Client Clarifications:** Associated charges for proportionate deduction, co-pay scope, and non-payable list. *Mitigation:* Configurable rule table in DB + questions escalated to Dr. Reddy in Week 1.
 3. **Personal Data Exposure (Annexure A.4):** *Mitigation:* Client CSV excluded via `.gitignore`, synthetic data only in Seed/Tests, PII redaction in logs.
+
+## 7. Member File Double-Load Verification (`AMT_MEMBERS_17NOV.csv`)
+Executed `LocalClientFilePostgresLoadTest` against PostgreSQL 16.15 (Testcontainers, Flyway `V1`–`V3`) loading `AMT_MEMBERS_17NOV.csv` (`32,656` data rows) twice without clearing the database:
+
+| Metric | Load 1 (`load1.csv`) | Load 2 (`load2.csv`) |
+|---|---|---|
+| Batch ID | `1` | `1` (SHA-256 idempotent hit) |
+| Total CSV Rows | `32,656` | `32,656` |
+| Loaded Cleanly | `1,193` | `1,193` |
+| Loaded With Stated Correction | `31,463` *(includes `467` duplicate `MEMBER_ID` updates)* | `31,463` |
+| Left Out | `0` | `0` |
+| Unique `members` Rows in PostgreSQL | `32,189` (`32,656 - 467` duplicate updates) | `32,189` |
+| `load1.csv` vs `load2.csv` Diff | Identical (`0` differences) | Identical (`0` differences) |
