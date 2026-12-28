@@ -43,6 +43,8 @@ management:
         include: health,info
 
 app:
+  documents:
+    storage-dir: ${APP_DOCUMENTS_STORAGE_DIR:./local-data/uploads}
   jwt:
     secret: ${APP_JWT_SECRET:dev-only-change-this-secret-key-at-least-32-chars}
     expiration-ms: ${APP_JWT_EXPIRATION_MS:43200000}

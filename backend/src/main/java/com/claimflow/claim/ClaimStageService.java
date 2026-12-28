@@ -1,9 +1,13 @@
 package com.claimflow.claim;
 
 import com.claimflow.auth.TenantPrincipal;
+import com.claimflow.document.ClaimDocument;
+import com.claimflow.document.ClaimDocumentRepository;
+import com.claimflow.document.DocumentType;
 import com.claimflow.member.Family;
 import com.claimflow.member.FamilyRepository;
 import jakarta.validation.constraints.NotNull;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -11,7 +15,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 public class ClaimStageService {
@@ -19,15 +25,27 @@ public class ClaimStageService {
     private final ClaimRepository claimRepository;
     private final ClaimStageHistoryRepository historyRepository;
     private final FamilyRepository familyRepository;
+    private final ClaimDocumentRepository documentRepository;
 
     public ClaimStageService(
         ClaimRepository claimRepository,
         ClaimStageHistoryRepository historyRepository,
         FamilyRepository familyRepository
     ) {
+        this(claimRepository, historyRepository, familyRepository, null);
+    }
+
+    @Autowired
+    public ClaimStageService(
+        ClaimRepository claimRepository,
+        ClaimStageHistoryRepository historyRepository,
+        FamilyRepository familyRepository,
+        @Autowired(required = false) ClaimDocumentRepository documentRepository
+    ) {
         this.claimRepository = claimRepository;
         this.historyRepository = historyRepository;
         this.familyRepository = familyRepository;
+        this.documentRepository = documentRepository;
     }
 
     public record TransitionClaimRequest(
@@ -56,6 +74,28 @@ public class ClaimStageService {
             req.reason(),
             now
         );
+
+        // Enforce required documents before moving to or past FINALLY_APPROVED (BRD R16)
+        if (documentRepository != null && (
+            req.targetStage() == ClaimStage.FINALLY_APPROVED
+                || (previousStage == ClaimStage.FINALLY_APPROVED && req.targetStage() == ClaimStage.CLOSED)
+        )) {
+            Set<DocumentType> present = EnumSet.noneOf(DocumentType.class);
+            for (ClaimDocument doc : documentRepository.findByCompanyIdAndClaimIdOrderByUploadedAtAsc(principal.companyId(), claimId)) {
+                present.add(doc.getDocType());
+            }
+            List<String> missing = DocumentType.REQUIRED_FOR_FINAL_APPROVAL.stream()
+                .filter(required -> !present.contains(required))
+                .map(Enum::name)
+                .sorted()
+                .toList();
+            if (!missing.isEmpty()) {
+                throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Missing required documents: " + String.join(", ", missing)
+                );
+            }
+        }
 
         // Pause SLA clock tracking when leaving QUERY_RAISED
         if (previousStage == ClaimStage.QUERY_RAISED && req.targetStage() != ClaimStage.QUERY_RAISED) {

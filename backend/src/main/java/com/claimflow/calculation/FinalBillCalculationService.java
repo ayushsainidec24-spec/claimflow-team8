@@ -13,12 +13,14 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -27,15 +29,27 @@ public class FinalBillCalculationService {
     private final ClaimRepository claimRepository;
     private final MemberRepository memberRepository;
     private final FamilyRepository familyRepository;
+    private final ClaimBillItemRepository billItemRepository;
 
     public FinalBillCalculationService(
         ClaimRepository claimRepository,
         MemberRepository memberRepository,
         FamilyRepository familyRepository
     ) {
+        this(claimRepository, memberRepository, familyRepository, null);
+    }
+
+    @Autowired
+    public FinalBillCalculationService(
+        ClaimRepository claimRepository,
+        MemberRepository memberRepository,
+        FamilyRepository familyRepository,
+        @Autowired(required = false) ClaimBillItemRepository billItemRepository
+    ) {
         this.claimRepository = claimRepository;
         this.memberRepository = memberRepository;
         this.familyRepository = familyRepository;
+        this.billItemRepository = billItemRepository;
     }
 
     public record BillLineRequest(
@@ -105,6 +119,12 @@ public class FinalBillCalculationService {
         );
 
         if (req.apply()) {
+            if (claim.getFinalApprovedPaise() > 0) {
+                throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Final bill calculation has already been applied to this claim"
+                );
+            }
             // Replace held amount with final approved amount (BRD R26)
             family.setHeldAmountPaise(Math.max(0L, family.getHeldAmountPaise() - claim.getHeldAmountPaise()));
             family.setUsedAmountPaise(family.getUsedAmountPaise() + result.finalApprovedPaise());
@@ -114,6 +134,26 @@ public class FinalBillCalculationService {
             claim.setFinalApprovedPaise(result.finalApprovedPaise());
             claim.setUpdatedAt(Instant.now());
             claimRepository.save(claim);
+
+            if (billItemRepository != null) {
+                List<ClaimBillItem> savedLines = new ArrayList<>();
+                int lineNo = 1;
+                for (FinalBillCalculator.BillLineBreakdown line : result.lines()) {
+                    ClaimBillItem entity = new ClaimBillItem();
+                    entity.setCompanyId(principal.companyId());
+                    entity.setClaimId(claimId);
+                    entity.setLineNo(lineNo++);
+                    entity.setItemName(line.item());
+                    entity.setCategory(line.category());
+                    entity.setBilledPaise(line.billedPaise());
+                    entity.setDeductedPaise(line.deductedPaise());
+                    entity.setDeductionReason(line.reason());
+                    entity.setAdmissiblePaise(line.admissiblePaise());
+                    entity.setCreatedBy(principal.userId());
+                    savedLines.add(entity);
+                }
+                billItemRepository.saveAll(savedLines);
+            }
         }
 
         return result;
