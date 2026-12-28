@@ -17,6 +17,17 @@
 
 ## 2. Core Data Model
 - **Organisation & Access:** `organisations` → `branches`, `roles`, `users`, `user_branches`.
+- **User Roles & Access Control:** Every user belongs to one `company_id`, is assigned to one or more `branches` via `user_branches`, and holds one of six roles enforced by Spring Security + JWT claims:
+
+| Role Code | Display Name | Scope & Responsibilities |
+|---|---|---|
+| `ADMIN` | Administrator | Manages users, branch assignments, non-payable/rule lists, and company limits |
+| `DESK_EXECUTIVE` | Desk Executive | Registers cashless claims, uploads/verifies documents, runs CSV member loads, enters final bills |
+| `MEDICAL_OFFICER` | Medical Officer | Reviews claims, raises/resolves queries, recommends denial, approves up to ₹2,00,000 |
+| `SENIOR_MEDICAL_OFFICER` | Senior Medical Officer | Approves claims above ₹2,00,000 and holds exclusive authority to move claims to `DENIED` |
+| `INSURER_VIEWER` | Insurer Viewer | Read-only access strictly scoped to `company_id` and own `insurer_id` claims |
+| `ACCOUNTS` | Accounts | Reviews finally approved amounts, payment/settlement sheets, and insurer reports |
+
 - **Client Master Data:** `insurers`, `corporates`, `network_hospitals`.
 - **Policy & Members:** `policies` → `families` (holds `sum_insured_paise`, `held_amount_paise`, `used_amount_paise`) → `members` (holds `cover_start_date`, `cover_end_date`, `room_limit_type`, `room_limit_value`, `copay_percent`).
 - **Claims & Audit:**
@@ -84,3 +95,19 @@ Executed `LocalClientFilePostgresLoadTest` against PostgreSQL 16.15 (Testcontain
 | Left Out | `0` | `0` |
 | Unique `members` Rows in PostgreSQL | `32,189` (`32,656 - 467` duplicate updates) | `32,189` |
 | `load1.csv` vs `load2.csv` Diff | Identical (`0` differences) | Identical (`0` differences) |
+
+---
+
+## 8. Module Ownership (Team No 8)
+The six core Phase 1 modules are split across the team with one named primary owner per module (with Ayush stepping in on backend/Flyway implementation where teammates were blocked or reassigned):
+
+| Module | Package / Scope | Named Owner | Notes |
+|---|---|---|---|
+| `loader` | `com.claimflow.loader` (CSV parser, RabbitMQ worker, idempotency report) | **Sanket** | Backend loader & 32,656-row Postgres double-load test completed with Ayush |
+| `registration` | `com.claimflow.claim` (Claim registration, eligibility & family SI lock) | **Mandhare** | Backend registration & Flyway schema implemented by Ayush while reassigned |
+| `numbering` | `com.claimflow.numbering` (`<BRANCH_CODE>-<YYYY-YY>-<000001>`, 20-thread test) | **Ayush** | Implemented and verified (`ClaimNumberingConcurrencyTest`) |
+| `stages` | `com.claimflow.claim` (Stage state machine, audit history, SLA timestamps) | **Mandhare** | Backend transitions, role gates & history implemented by Ayush |
+| `documents` | `com.claimflow.document`, `com.claimflow.pdf` (Upload, magic-byte MIME, PDFs) | **Suraj** | Security/UI/BRD Week 1 lead; backend upload & OpenPDF endpoints by Ayush |
+| `calculation` | `com.claimflow.calculation` (Room-rent proportion, co-pay, SI cap, `HALF_UP`) | **Ayush** | Implemented and verified against 3 hand-calculated review cases |
+
+> **Team Size Note:** LogicVeda Roster for Team No 8 currently has 4 members (Ayush, Suraj, Mandhare, Sanket); backend integration, CI, and PostgreSQL/Testcontainers verification are coordinated by Ayush while React 18 frontend integration is led by Suraj.

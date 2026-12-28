@@ -57,6 +57,16 @@ npm run dev
 ```
 Frontend runs on `http://localhost:5173`.
 
+## Team & Module Ownership (Team No 8)
+| Module | Scope | Primary Owner |
+|---|---|---|
+| `loader` | CSV parser, RabbitMQ worker & idempotent batch load | Sanket *(backend & Postgres verification: Ayush)* |
+| `registration` | Claim registration, cover eligibility & SI lock | Mandhare *(backend & Flyway schema: Ayush)* |
+| `numbering` | Per-branch FY claim number generator & 20-thread test | Ayush |
+| `stages` | Claim stage transitions, audit history & SLA tracking | Mandhare *(backend state machine: Ayush)* |
+| `documents` | Upload validation, required-docs gate, printed PDFs & UI | Suraj *(backend & PDF endpoints: Ayush)* |
+| `calculation` | Room-rent proportion, co-pay, SI cap & rounding | Ayush |
+
 ## Team Workflow (Annexure A.5)
 - Never commit directly to `main`.
 - Create a branch per task (e.g., `task/login-page`), push, and open a Pull Request.
