@@ -4,6 +4,8 @@ spring:
       simple:
         auto-startup: false
 app:
+  documents:
+    storage-dir: ${java.io.tmpdir}/claimflow-test-docs
   rabbitmq:
     listener:
       enabled: false
