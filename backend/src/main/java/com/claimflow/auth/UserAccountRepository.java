@@ -7,4 +7,5 @@ import java.util.Optional;
 public interface UserAccountRepository extends JpaRepository<UserAccount, Long> {
     Optional<UserAccount> findByCompanyIdAndEmailIgnoreCase(Long companyId, String email);
     List<UserAccount> findByPasswordHash(String passwordHash);
+    List<UserAccount> findByCompanyIdOrderByFullNameAsc(Long companyId);
 }

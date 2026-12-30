@@ -54,13 +54,9 @@ export function DashboardPage() {
   }, [claims]);
 
   const visibleClaims = useMemo(() => {
-    const roleScoped =
-      role === 'Insurer Viewer'
-        ? claims.filter((c) => c.insurer.toLowerCase().includes('star health'))
-        : claims;
-    if (stageFilter === 'All') return roleScoped;
-    return roleScoped.filter((c) => c.stage === stageFilter);
-  }, [claims, role, stageFilter]);
+    if (stageFilter === 'All') return claims;
+    return claims.filter((c) => c.stage === stageFilter);
+  }, [claims, stageFilter]);
 
   const pendingCount = claims.filter((claim) =>
     ['Registered', 'Under Review', 'Query Raised'].includes(claim.stage),

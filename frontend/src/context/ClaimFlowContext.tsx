@@ -4,22 +4,32 @@ import {
   AUTH_USER_KEY,
   calculateClaimBill,
   createClaim,
+  downloadAuthenticatedBlob,
   getClaim,
+  getClaimBillItems,
+  getClaimDocuments,
   getClaimHistory,
   getClaims,
+  getCompanyUsers,
+  getHospitals,
   getLoaderBatchReport,
   getLoaderBatchRows,
+  getMe,
   login,
-  normalizeBillCalculation,
+  mapRoleCodeToUiRole,
+  mapUiStageToBackend,
   normalizeClaims,
   normalizeHistory,
+  rupeesToPaise,
   searchMembers as searchMembersApi,
   transitionClaim,
+  uploadClaimDocument,
   uploadMembersCsv,
 } from '../lib/api';
 import type {
   AppRoute,
   AuditEvent,
+  BackendDocumentType,
   BillCalculationResult,
   BillLineItem,
   CashlessClaim,
@@ -27,6 +37,7 @@ import type {
   ClaimStage,
   LanguageCode,
   MemberLookupRecord,
+  NetworkHospitalOption,
   RbacRule,
   StaffDirectoryEntry,
   ToastMessage,
@@ -46,11 +57,95 @@ const VALID_ROUTES: AppRoute[] = [
   'users-rbac',
 ];
 
+const DEFAULT_RBAC_RULES: RbacRule[] = [
+  {
+    id: 'rbac-1',
+    capability: 'Register Cashless Claim',
+    adminAccess: 'Allow',
+    deskAccess: 'Allow',
+    moAccess: '—',
+    seniorMoAccess: '—',
+    accountsAccess: '—',
+    insurerAccess: 'Own Insurer',
+    sortOrder: 1,
+    ownerId: 'system',
+    updatedAtIso: '',
+  },
+  {
+    id: 'rbac-2',
+    capability: 'Raise Query / Initial Hold (<= ₹2,00,000)',
+    adminAccess: 'Allow',
+    deskAccess: '—',
+    moAccess: 'Allow',
+    seniorMoAccess: 'Allow',
+    accountsAccess: '—',
+    insurerAccess: 'View',
+    sortOrder: 2,
+    ownerId: 'system',
+    updatedAtIso: '',
+  },
+  {
+    id: 'rbac-3',
+    capability: 'Approve > ₹2,00,000 or Deny Claim',
+    adminAccess: 'Allow',
+    deskAccess: '—',
+    moAccess: 'Recommend',
+    seniorMoAccess: 'Allow',
+    accountsAccess: '—',
+    insurerAccess: 'View',
+    sortOrder: 3,
+    ownerId: 'system',
+    updatedAtIso: '',
+  },
+  {
+    id: 'rbac-4',
+    capability: 'Calculate & Apply Final Bill',
+    adminAccess: 'Allow',
+    deskAccess: 'Allow',
+    moAccess: 'Allow',
+    seniorMoAccess: 'Allow',
+    accountsAccess: 'View',
+    insurerAccess: 'View',
+    sortOrder: 4,
+    ownerId: 'system',
+    updatedAtIso: '',
+  },
+  {
+    id: 'rbac-5',
+    capability: 'Upload Claims Documents / Print PDFs',
+    adminAccess: 'Allow',
+    deskAccess: 'Allow',
+    moAccess: 'Allow',
+    seniorMoAccess: 'Allow',
+    accountsAccess: 'View',
+    insurerAccess: 'Own Insurer',
+    sortOrder: 5,
+    ownerId: 'system',
+    updatedAtIso: '',
+  },
+  {
+    id: 'rbac-6',
+    capability: 'Load Member CSV Batch',
+    adminAccess: 'Allow',
+    deskAccess: '—',
+    moAccess: '—',
+    seniorMoAccess: '—',
+    accountsAccess: '—',
+    insurerAccess: '—',
+    sortOrder: 6,
+    ownerId: 'system',
+    updatedAtIso: '',
+  },
+];
+
 export interface AuthenticatedUser {
   id: string;
   name: string;
   email: string;
   role: UserRole;
+  roleCode: string;
+  companyCode: string;
+  companyName: string;
   branch: string;
   department: string;
 }
@@ -65,39 +160,27 @@ function normalizeUser(value: unknown): AuthenticatedUser {
     throw new Error('The login response did not include a user profile.');
   }
   const data = value as Record<string, unknown>;
-  const allowedRoles: UserRole[] = [
-    'Administrator',
-    'Desk Executive',
-    'Medical Officer',
-    'Senior Medical Officer',
-    'Accounts',
-    'Insurer Viewer',
-  ];
-  const role = String(data.role ?? '');
-  if (!allowedRoles.includes(role as UserRole)) {
+  const role = mapRoleCodeToUiRole(data.roleCode ?? data.role);
+  if (!role) {
     throw new Error('The login response contains an unsupported user role.');
   }
+  const branchValue =
+    data.branch ?? (data.branchId ? `Branch #${String(data.branchId)}` : String(data.companyCode ?? ''));
   return {
     id: String(data.id ?? data.userId ?? ''),
-    name: String(data.name ?? data.fullName ?? data.displayName ?? ''),
+    name: String(data.fullName ?? data.name ?? data.displayName ?? ''),
     email: String(data.email ?? ''),
-    role: role as UserRole,
-    branch: String(data.branch ?? ''),
-    department: String(data.department ?? ''),
+    role,
+    roleCode: String(data.roleCode ?? ''),
+    companyCode: String(data.companyCode ?? ''),
+    companyName: String(data.companyName ?? ''),
+    branch: String(branchValue),
+    department: String(data.department ?? role),
   };
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
-}
-
-function toList<T>(value: unknown): T[] {
-  if (Array.isArray(value)) return value as T[];
-  const data = asRecord(value);
-  if (Array.isArray(data.content)) return data.content as T[];
-  if (Array.isArray(data.rows)) return data.rows as T[];
-  if (Array.isArray(data.items)) return data.items as T[];
-  return [];
 }
 
 interface ClaimFlowContextValue {
@@ -117,6 +200,7 @@ interface ClaimFlowContextValue {
   signIn: (companyCode: string, email: string, password: string) => Promise<void>;
   signOutUser: () => void;
   claims: CashlessClaim[];
+  hospitals: NetworkHospitalOption[];
   selectedClaimId: string;
   selectedClaim: CashlessClaim | undefined;
   setSelectedClaimId: (id: string) => void;
@@ -130,37 +214,47 @@ interface ClaimFlowContextValue {
     value: string,
   ) => Promise<MemberLookupRecord[]>;
   registerNewClaim: (
-    claimData: Omit<CashlessClaim, 'id' | 'claimNumber' | 'ownerId' | 'createdAtIso' | 'updatedAtIso'>,
-    initialFiles: { fileName: string; sizeLabel: string; docType: string }[],
+    payload: {
+      memberId: number;
+      hospitalId: number;
+      admissionDate: string;
+      diagnosis: string;
+      plannedTreatment: string;
+    },
+    initialFiles: { file: File; docType: BackendDocumentType }[],
   ) => Promise<CashlessClaim>;
   updateClaimAdjudication: (
     claimId: string,
     updates: {
-      stage?: ClaimStage;
-      initialApprovedAmount?: number;
-      finalApprovedAmount?: number;
-      availableFloater?: number;
-      slaPaused?: boolean;
-      denialReason?: string;
-      notes?: string;
+      stage: ClaimStage;
+      approvedAmountRupees?: number;
+      reason?: string;
     },
     auditTitle: string,
-    auditDetail: string,
   ) => Promise<void>;
   calculateBill: (
     claimId: string,
     items: BillLineItem[],
-    parameters: { coPayPercent: number; roomRentLimitPerDay: number; roomRentPerDay: number },
+    parameters: {
+      stayDays: number;
+      roomRentPerDay: number;
+      roomRentLimitPerDay?: number;
+      apply?: boolean;
+    },
   ) => Promise<BillCalculationResult>;
   saveBillItemsForClaim: (
     claimId: string,
     items: BillLineItem[],
-    parameters: { coPayPercent: number; roomRentLimitPerDay: number; roomRentPerDay: number },
+    parameters: {
+      stayDays: number;
+      roomRentPerDay: number;
+      roomRentLimitPerDay?: number;
+    },
   ) => Promise<BillCalculationResult>;
-  addClaimDocument: (
-    claimId: string,
-    docMeta: { fileName: string; docType: string; sizeLabel: string; notes: string },
-  ) => Promise<void>;
+  addClaimDocument: (claimId: string, docType: BackendDocumentType, file: File) => Promise<void>;
+  downloadDocument: (claimId: string, docId: string, fileName: string) => Promise<void>;
+  downloadAuthorisationPdf: (claimId: string) => Promise<void>;
+  downloadFinalBillPdf: (claimId: string) => Promise<void>;
   verifyDocument: (claimId: string, docId: string) => Promise<void>;
   addStaffMember: (entry: Omit<StaffDirectoryEntry, 'id' | 'ownerId' | 'createdAtIso'>) => Promise<void>;
   toggleStaffStatus: (staffId: string) => Promise<void>;
@@ -205,12 +299,13 @@ export function ClaimFlowProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState(() => localStorage.getItem(AUTH_TOKEN_KEY) || '');
   const [authReady, setAuthReady] = useState(false);
   const [claims, setClaims] = useState<CashlessClaim[]>([]);
+  const [hospitals, setHospitals] = useState<NetworkHospitalOption[]>([]);
   const [selectedClaimId, setSelectedClaimIdState] = useState('');
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [billItems, setBillItems] = useState<BillLineItem[]>([]);
-  const [documents] = useState<ClaimDocument[]>([]);
-  const [staffDirectory] = useState<StaffDirectoryEntry[]>([]);
-  const [rbacRules] = useState<RbacRule[]>([]);
+  const [documents, setDocuments] = useState<ClaimDocument[]>([]);
+  const [staffDirectory, setStaffDirectory] = useState<StaffDirectoryEntry[]>([]);
+  const [rbacRules] = useState<RbacRule[]>(DEFAULT_RBAC_RULES);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const role: UserRole = user?.role || 'Desk Executive';
 
@@ -250,7 +345,10 @@ export function ClaimFlowProvider({ children }: { children: React.ReactNode }) {
   const loadClaims = useCallback(async () => {
     const loaded = normalizeClaims(await getClaims());
     setClaims(loaded);
-    setSelectedClaimIdState((current) => current || loaded[0]?.id || '');
+    setSelectedClaimIdState((current) => {
+      if (current && loaded.some((c) => c.id === current)) return current;
+      return loaded[0]?.id || '';
+    });
     return loaded;
   }, []);
 
@@ -258,62 +356,90 @@ export function ClaimFlowProvider({ children }: { children: React.ReactNode }) {
     if (!token) {
       setAuthReady(true);
       setClaims([]);
+      setHospitals([]);
+      setStaffDirectory([]);
       setSelectedClaimIdState('');
       setAuditEvents([]);
       setBillItems([]);
+      setDocuments([]);
       return;
     }
     let active = true;
-    void loadClaims()
-      .catch((error: unknown) => {
-        if (active) pushToast('error', error instanceof Error ? error.message : 'Could not load claims.');
-      })
-      .finally(() => {
+    const bootstrapSession = async () => {
+      try {
+        const me = await getMe();
+        if (!active) return;
+        const normalized = normalizeUser(me);
+        setUser(normalized);
+        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(me));
+        const [, hospitalList] = await Promise.all([loadClaims(), getHospitals()]);
+        if (!active) return;
+        setHospitals(hospitalList);
+        if (normalized.role !== 'Insurer Viewer') {
+          try {
+            const users = await getCompanyUsers();
+            if (active) setStaffDirectory(users);
+          } catch {
+            // Staff directory is restricted for some roles.
+          }
+        }
+      } catch (error) {
+        if (!active) return;
+        localStorage.removeItem(AUTH_TOKEN_KEY);
+        localStorage.removeItem(AUTH_USER_KEY);
+        setToken('');
+        setUser(null);
+        pushToast('error', error instanceof Error ? error.message : 'Session expired. Please sign in again.');
+      } finally {
         if (active) setAuthReady(true);
-      });
+      }
+    };
+    void bootstrapSession();
     return () => {
       active = false;
     };
   }, [loadClaims, pushToast, token]);
 
+  const loadSelectionDetails = useCallback(
+    async (claimId: string) => {
+      const [detailResponse, historyResponse, docsResponse, itemsResponse] = await Promise.all([
+        getClaim(claimId),
+        getClaimHistory(claimId),
+        getClaimDocuments(claimId).catch(() => [] as ClaimDocument[]),
+        getClaimBillItems(claimId).catch(() => [] as BillLineItem[]),
+      ]);
+      const [claim] = normalizeClaims([detailResponse]);
+      if (claim) {
+        setClaims((previous) =>
+          previous.some((item) => item.id === claim.id)
+            ? previous.map((item) => (item.id === claim.id ? claim : item))
+            : [claim, ...previous],
+        );
+      }
+      setAuditEvents(normalizeHistory(historyResponse, claimId));
+      setDocuments(docsResponse);
+      setBillItems(itemsResponse);
+    },
+    [],
+  );
+
   useEffect(() => {
     if (!token || !selectedClaimId) {
       setAuditEvents([]);
       setBillItems([]);
+      setDocuments([]);
       return;
     }
     let active = true;
-    const loadSelection = async () => {
-      try {
-        const [detailResponse, historyResponse] = await Promise.all([
-          getClaim(selectedClaimId),
-          getClaimHistory(selectedClaimId),
-        ]);
-        if (!active) return;
-        const root = asRecord(detailResponse);
-        const detail = asRecord(root.data ?? detailResponse);
-        const claimPayload = detail.claim ?? detail;
-        const [claim] = normalizeClaims([claimPayload]);
-        if (claim) {
-          setClaims((previous) =>
-            previous.some((item) => item.id === claim.id)
-              ? previous.map((item) => (item.id === claim.id ? claim : item))
-              : [claim, ...previous],
-          );
-        }
-        setAuditEvents(normalizeHistory(historyResponse, selectedClaimId));
-        setBillItems(toList<BillLineItem>(detail.billItems ?? asRecord(claimPayload).billItems));
-      } catch (error) {
-        if (active) {
-          pushToast('error', error instanceof Error ? error.message : 'Could not load claim details.');
-        }
+    void loadSelectionDetails(selectedClaimId).catch((error: unknown) => {
+      if (active) {
+        pushToast('error', error instanceof Error ? error.message : 'Could not load claim details.');
       }
-    };
-    void loadSelection();
+    });
     return () => {
       active = false;
     };
-  }, [pushToast, selectedClaimId, token]);
+  }, [loadSelectionDetails, pushToast, selectedClaimId, token]);
 
   const signIn = useCallback(
     async (companyCode: string, email: string, password: string) => {
@@ -327,7 +453,7 @@ export function ClaimFlowProvider({ children }: { children: React.ReactNode }) {
       setUser(authenticatedUser);
       setToken(accessToken);
       navigate('dashboard');
-      pushToast('success', `Signed in as ${authenticatedUser.name || authenticatedUser.email}.`);
+      pushToast('success', `Signed in as ${authenticatedUser.name || authenticatedUser.email} (${authenticatedUser.role}).`);
     },
     [navigate, pushToast],
   );
@@ -338,8 +464,11 @@ export function ClaimFlowProvider({ children }: { children: React.ReactNode }) {
     setToken('');
     setUser(null);
     setClaims([]);
+    setHospitals([]);
+    setStaffDirectory([]);
     setAuditEvents([]);
     setBillItems([]);
+    setDocuments([]);
     navigate('login');
     pushToast('info', 'Signed out of ClaimFlow.');
   }, [navigate, pushToast]);
@@ -348,13 +477,20 @@ export function ClaimFlowProvider({ children }: { children: React.ReactNode }) {
 
   const registerNewClaim = useCallback(
     async (
-      claimData: Omit<CashlessClaim, 'id' | 'claimNumber' | 'ownerId' | 'createdAtIso' | 'updatedAtIso'>,
-      initialFiles: { fileName: string; sizeLabel: string; docType: string }[],
+      payload: {
+        memberId: number;
+        hospitalId: number;
+        admissionDate: string;
+        diagnosis: string;
+        plannedTreatment: string;
+      },
+      initialFiles: { file: File; docType: BackendDocumentType }[],
     ) => {
-      const created = normalizeClaims(
-        await createClaim({ ...claimData, documents: initialFiles }),
-      )[0];
+      const created = normalizeClaims([await createClaim(payload)])[0];
       if (!created?.id) throw new Error('The claims API returned an invalid claim.');
+      for (const item of initialFiles) {
+        await uploadClaimDocument(created.id, item.docType, item.file);
+      }
       await loadClaims();
       setSelectedClaimIdState(created.id);
       pushToast('success', `Claim ${created.claimNumber} registered successfully.`);
@@ -367,35 +503,39 @@ export function ClaimFlowProvider({ children }: { children: React.ReactNode }) {
     async (
       claimId: string,
       updates: {
-        stage?: ClaimStage;
-        initialApprovedAmount?: number;
-        finalApprovedAmount?: number;
-        availableFloater?: number;
-        slaPaused?: boolean;
-        denialReason?: string;
-        notes?: string;
+        stage: ClaimStage;
+        approvedAmountRupees?: number;
+        reason?: string;
       },
       auditTitle: string,
-      auditDetail: string,
     ) => {
-      await transitionClaim(claimId, { ...updates, auditTitle, auditDetail });
+      await transitionClaim(claimId, {
+        targetStage: mapUiStageToBackend(updates.stage),
+        approvedAmountPaise:
+          updates.approvedAmountRupees !== undefined
+            ? rupeesToPaise(updates.approvedAmountRupees)
+            : undefined,
+        reason: updates.reason,
+      });
       await loadClaims();
-      const history = await getClaimHistory(claimId);
-      setAuditEvents(normalizeHistory(history, claimId));
+      await loadSelectionDetails(claimId);
       pushToast('success', auditTitle);
     },
-    [loadClaims, pushToast],
+    [loadClaims, loadSelectionDetails, pushToast],
   );
 
   const calculateBill = useCallback(
     async (
       claimId: string,
       items: BillLineItem[],
-      parameters: { coPayPercent: number; roomRentLimitPerDay: number; roomRentPerDay: number },
+      parameters: {
+        stayDays: number;
+        roomRentPerDay: number;
+        roomRentLimitPerDay?: number;
+        apply?: boolean;
+      },
     ) => {
-      const result = normalizeBillCalculation(await calculateClaimBill(claimId, items, parameters));
-      setBillItems(result.items);
-      return result;
+      return calculateClaimBill(claimId, items, parameters);
     },
     [],
   );
@@ -404,23 +544,23 @@ export function ClaimFlowProvider({ children }: { children: React.ReactNode }) {
     async (
       claimId: string,
       items: BillLineItem[],
-      parameters: { coPayPercent: number; roomRentLimitPerDay: number; roomRentPerDay: number },
+      parameters: {
+        stayDays: number;
+        roomRentPerDay: number;
+        roomRentLimitPerDay?: number;
+      },
     ) => {
-      const result = await calculateBill(claimId, items, parameters);
-      await transitionClaim(claimId, {
-        stage: 'Finally Approved',
-        finalApprovedAmount: result.finalApprovedAmount,
-      });
+      const result = await calculateClaimBill(claimId, items, { ...parameters, apply: true });
+      setBillItems(result.items);
       await loadClaims();
-      const history = await getClaimHistory(claimId);
-      setAuditEvents(normalizeHistory(history, claimId));
+      await loadSelectionDetails(claimId);
       pushToast(
         'success',
-        `Final bill approved at ₹${Math.round(result.finalApprovedAmount).toLocaleString('en-IN')}.`,
+        `Final bill saved & applied (Final Approved: ₹${Math.round(result.finalApprovedAmount).toLocaleString('en-IN')}).`,
       );
       return result;
     },
-    [calculateBill, loadClaims, pushToast],
+    [loadClaims, loadSelectionDetails, pushToast],
   );
 
   const searchMembers = useCallback(
@@ -429,27 +569,84 @@ export function ClaimFlowProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addClaimDocument = useCallback(
-    async () => pushToast('warning', 'Document upload is not available until a backend endpoint is provided.'),
+    async (claimId: string, docType: BackendDocumentType, file: File) => {
+      if (!claimId) {
+        pushToast('warning', 'Select a claim before uploading documents.');
+        return;
+      }
+      try {
+        const uploaded = await uploadClaimDocument(claimId, docType, file);
+        setDocuments((prev) => [...prev, uploaded]);
+        pushToast('success', `${uploaded.fileName} uploaded (${uploaded.docType}).`);
+      } catch (error) {
+        pushToast('error', error instanceof Error ? error.message : 'Document upload failed.');
+      }
+    },
     [pushToast],
   );
+
+  const downloadDocument = useCallback(
+    async (claimId: string, docId: string, fileName: string) => {
+      try {
+        await downloadAuthenticatedBlob(
+          `/api/claims/${encodeURIComponent(claimId)}/documents/${encodeURIComponent(docId)}/download`,
+          fileName,
+        );
+      } catch (error) {
+        pushToast('error', error instanceof Error ? error.message : 'Document download failed.');
+      }
+    },
+    [pushToast],
+  );
+
+  const downloadAuthorisationPdf = useCallback(
+    async (claimId: string) => {
+      try {
+        await downloadAuthenticatedBlob(
+          `/api/claims/${encodeURIComponent(claimId)}/authorisation-letter.pdf`,
+          `authorisation-letter-${claimId}.pdf`,
+        );
+        pushToast('success', 'Authorisation Letter PDF downloaded.');
+      } catch (error) {
+        pushToast('error', error instanceof Error ? error.message : 'PDF download failed.');
+      }
+    },
+    [pushToast],
+  );
+
+  const downloadFinalBillPdf = useCallback(
+    async (claimId: string) => {
+      try {
+        await downloadAuthenticatedBlob(
+          `/api/claims/${encodeURIComponent(claimId)}/final-bill-sheet.pdf`,
+          `final-bill-sheet-${claimId}.pdf`,
+        );
+        pushToast('success', 'Final Bill Processing Sheet PDF downloaded.');
+      } catch (error) {
+        pushToast('error', error instanceof Error ? error.message : 'PDF download failed.');
+      }
+    },
+    [pushToast],
+  );
+
   const verifyDocument = useCallback(
-    async () => pushToast('warning', 'Document verification is not available until a backend endpoint is provided.'),
+    async () => pushToast('info', 'Documents are magic-byte verified on upload by the backend.'),
     [pushToast],
   );
   const addStaffMember = useCallback(
-    async () => pushToast('warning', 'Staff management is not available until a backend endpoint is provided.'),
+    async () => pushToast('warning', 'Staff accounts are provisioned via database migrations / admin policy.'),
     [pushToast],
   );
   const toggleStaffStatus = useCallback(
-    async () => pushToast('warning', 'Staff management is not available until a backend endpoint is provided.'),
+    async () => pushToast('warning', 'User status updates require a dedicated admin mutation endpoint.'),
     [pushToast],
   );
   const deleteStaffMember = useCallback(
-    async () => pushToast('warning', 'Staff management is not available until a backend endpoint is provided.'),
+    async () => pushToast('warning', 'Users are never hard-deleted per audit policy.'),
     [pushToast],
   );
   const updateRbacCell = useCallback(
-    async () => pushToast('warning', 'RBAC management is not available until a backend endpoint is provided.'),
+    async () => pushToast('info', 'RBAC policy is enforced server-side in ClaimStageMachine and SecurityConfig.'),
     [pushToast],
   );
 
@@ -475,6 +672,7 @@ export function ClaimFlowProvider({ children }: { children: React.ReactNode }) {
     signIn,
     signOutUser,
     claims,
+    hospitals,
     selectedClaimId,
     selectedClaim,
     setSelectedClaimId,
@@ -489,6 +687,9 @@ export function ClaimFlowProvider({ children }: { children: React.ReactNode }) {
     calculateBill,
     saveBillItemsForClaim,
     addClaimDocument,
+    downloadDocument,
+    downloadAuthorisationPdf,
+    downloadFinalBillPdf,
     verifyDocument,
     addStaffMember,
     toggleStaffStatus,

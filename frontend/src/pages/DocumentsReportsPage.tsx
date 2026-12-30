@@ -3,6 +3,7 @@ import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { useClaimFlow } from '../context/ClaimFlowContext';
 import { downloadCsv } from '../lib/format';
+import type { BackendDocumentType } from '../types';
 
 export function DocumentsReportsPage() {
   const {
@@ -10,12 +11,15 @@ export function DocumentsReportsPage() {
     documents,
     claims,
     addClaimDocument,
-    verifyDocument,
+    downloadDocument,
+    downloadAuthorisationPdf,
+    downloadFinalBillPdf,
     uploadMembersCsv,
     getLoaderBatchRows,
     getLoaderBatchReport,
     pushToast,
   } = useClaimFlow();
+  const [selectedDocType, setSelectedDocType] = useState<BackendDocumentType>('DISCHARGE_SUMMARY');
   const [activeDocId, setActiveDocId] = useState<string>(documents[0]?.id || '');
   const [zoom, setZoom] = useState(100);
   const [rotation, setRotation] = useState(0);
@@ -29,7 +33,7 @@ export function DocumentsReportsPage() {
 
   const claimId = selectedClaim?.id || '';
   const claimDocs = useMemo(
-    () => documents.filter((d) => d.claimId === claimId || documents.length <= 4),
+    () => documents.filter((d) => d.claimId === claimId),
     [claimId, documents],
   );
   const activeDoc = claimDocs.find((d) => d.id === activeDocId) || claimDocs[0];
@@ -39,15 +43,10 @@ export function DocumentsReportsPage() {
     if (!file) return;
     if (file.size > 15 * 1024 * 1024) {
       pushToast('error', 'File exceeds the 15 MB upload limit.');
+      e.target.value = '';
       return;
     }
-    const sizeLabel = `${Math.max(0.1, file.size / (1024 * 1024)).toFixed(1)} MB`;
-    void addClaimDocument(claimId, {
-      fileName: file.name,
-      docType: file.name.toLowerCase().includes('discharge') ? 'Discharge Summary' : 'Final Bill',
-      sizeLabel,
-      notes: 'Magic-byte MIME validated upload',
-    });
+    void addClaimDocument(claimId, selectedDocType, file);
     e.target.value = '';
   };
 
@@ -206,9 +205,24 @@ export function DocumentsReportsPage() {
         {/* Document Management: Dropzone + Previewer */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg">
           <div className="lg:col-span-5 rounded-lg bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
-            <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
-              Claim Documents (Versioning Enabled)
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+                Claim Documents {selectedClaim ? `(${selectedClaim.claimNumber})` : ''}
+              </h2>
+              <select
+                value={selectedDocType}
+                onChange={(e) => setSelectedDocType(e.target.value as BackendDocumentType)}
+                className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface-container-low px-2.5 py-1 text-xs"
+              >
+                <option value="PRE_AUTH_FORM">Pre-Auth Form</option>
+                <option value="DISCHARGE_SUMMARY">Discharge Summary</option>
+                <option value="FINAL_BILL">Final Bill</option>
+                <option value="INVESTIGATION_REPORT">Investigation Report</option>
+                <option value="ID_PROOF">ID Proof</option>
+                <option value="ENHANCEMENT_REQUEST">Enhancement Request</option>
+                <option value="OTHER">Other</option>
+              </select>
+            </div>
             <input
               ref={fileRef}
               type="file"
@@ -292,19 +306,28 @@ export function DocumentsReportsPage() {
                 >
                   Rotate 90°
                 </button>
-                {activeDoc && activeDoc.status !== 'Verified' && (
-                  <button
-                    type="button"
-                    onClick={() => void verifyDocument(activeDoc.claimId, activeDoc.id)}
-                    className="px-2.5 py-1 rounded-sm bg-success text-on-success font-label text-label-sm whitespace-nowrap"
-                  >
-                    Verify
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={!claimId}
+                  onClick={() => claimId && void downloadAuthorisationPdf(claimId)}
+                  className="px-2.5 py-1 rounded-sm border border-light-outline-variant font-label text-label-sm whitespace-nowrap disabled:opacity-50"
+                >
+                  Auth Letter PDF
+                </button>
+                <button
+                  type="button"
+                  disabled={!claimId}
+                  onClick={() => claimId && void downloadFinalBillPdf(claimId)}
+                  className="px-2.5 py-1 rounded-sm border border-light-outline-variant font-label text-label-sm whitespace-nowrap disabled:opacity-50"
+                >
+                  Final Bill PDF
+                </button>
                 <button
                   type="button"
                   disabled={!activeDoc}
-                  onClick={() => pushToast('warning', 'Document download is not available from this backend.')}
+                  onClick={() =>
+                    activeDoc && void downloadDocument(claimId, activeDoc.id, activeDoc.fileName)
+                  }
                   className="px-2.5 py-1 rounded-sm bg-light-primary text-light-on-primary font-label text-label-sm whitespace-nowrap disabled:opacity-50"
                 >
                   Download
@@ -322,7 +345,9 @@ export function DocumentsReportsPage() {
                 </div>
               ) : (
                 <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  No claim documents are available. A document API is not configured.
+                  {selectedClaim
+                    ? 'No documents uploaded yet for this claim. Upload a PDF, JPG, or PNG above.'
+                    : 'Select a claim from the Dashboard to upload or download claim documents and PDFs.'}
                 </p>
               )}
             </div>

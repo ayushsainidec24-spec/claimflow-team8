@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { useClaimFlow } from '../context/ClaimFlowContext';
-import { formatDisplayDateTime, formatINR, downloadTextFile } from '../lib/format';
+import { formatDisplayDateTime, formatINR } from '../lib/format';
 import type { ClaimStage } from '../types';
 
 const PIPELINE_STAGES: { num: number; label: string; stages: ClaimStage[] }[] = [
@@ -26,6 +26,8 @@ export function ClaimDetailsPage() {
     setSelectedClaimId,
     auditEvents,
     updateClaimAdjudication,
+    downloadAuthorisationPdf,
+    downloadFinalBillPdf,
     navigate,
     role,
     pushToast,
@@ -52,10 +54,9 @@ export function ClaimDetailsPage() {
     claimId: string,
     updates: Parameters<typeof updateClaimAdjudication>[1],
     title: string,
-    detail: string,
   ) => {
     try {
-      await updateClaimAdjudication(claimId, updates, title, detail);
+      await updateClaimAdjudication(claimId, updates, title);
     } catch (error) {
       pushToast('error', error instanceof Error ? error.message : 'Claim transition failed.');
     }
@@ -76,6 +77,15 @@ export function ClaimDetailsPage() {
   const activeIndex = getPipelineIndex(selectedClaim.stage);
   const canAdjudicate = role === 'Medical Officer' || role === 'Senior Medical Officer' || role === 'Administrator';
   const canDeny = role === 'Senior Medical Officer' || role === 'Administrator';
+  const canDeskOrAdmin = role === 'Desk Executive' || role === 'Administrator';
+
+  const handleMoveUnderReview = async () => {
+    await submitTransition(
+      selectedClaim.id,
+      { stage: 'Under Review', reason: notes.trim() || 'Claim picked up for review' },
+      'Moved to Under Review',
+    );
+  };
 
   const handleApproveInitial = async () => {
     if (!canAdjudicate) {
@@ -83,22 +93,22 @@ export function ClaimDetailsPage() {
       return;
     }
     const amt = Math.max(0, Number(approvedInput.replace(/[^0-9.]/g, '')) || 0);
+    if (amt <= 0) {
+      pushToast('warning', 'Enter a positive approved amount in ₹.');
+      return;
+    }
     if (amt > 200000 && !canDeny) {
       pushToast('warning', 'Approvals above ₹2,00,000 require Senior Medical Officer.');
       return;
     }
-    const nextFloater = Math.max(0, selectedClaim.totalSumInsured - amt);
     await submitTransition(
       selectedClaim.id,
       {
         stage: 'Initial Approval',
-        initialApprovedAmount: amt,
-        availableFloater: nextFloater,
-        slaPaused: false,
-        notes,
+        approvedAmountRupees: amt,
+        reason: notes.trim() || `Approved hold ${formatINR(amt)}`,
       },
       `Initial Approval Hold (${formatINR(amt)})`,
-      `Atomic floater lock updated to ${formatINR(nextFloater)} available`,
     );
   };
 
@@ -109,9 +119,44 @@ export function ClaimDetailsPage() {
     }
     await submitTransition(
       selectedClaim.id,
-      { stage: 'Query Raised', slaPaused: true, notes },
+      { stage: 'Query Raised', reason: notes.trim() || 'Requested additional clinical documentation' },
       'Query Raised — SLA Clock Paused',
-      notes.slice(0, 140) || 'Requested additional clinical documentation from hospital desk',
+    );
+  };
+
+  const handleRequestEnhancement = async () => {
+    await submitTransition(
+      selectedClaim.id,
+      { stage: 'Enhancement', reason: notes.trim() || 'Hospital requested enhancement' },
+      'Enhancement Requested',
+    );
+  };
+
+  const handleFinalBillReceived = async () => {
+    if (!canDeskOrAdmin && !canAdjudicate) {
+      pushToast('warning', `Role "${role}" cannot mark final bill received.`);
+      return;
+    }
+    await submitTransition(
+      selectedClaim.id,
+      { stage: 'Final Bill', reason: notes.trim() || 'Hospital submitted final bill' },
+      'Marked Final Bill Received',
+    );
+  };
+
+  const handleApproveFinal = async () => {
+    await submitTransition(
+      selectedClaim.id,
+      { stage: 'Finally Approved', reason: notes.trim() || 'Final approval confirmed' },
+      'Claim Finally Approved',
+    );
+  };
+
+  const handleCloseClaim = async () => {
+    await submitTransition(
+      selectedClaim.id,
+      { stage: 'Closed', reason: notes.trim() || 'Claim closed' },
+      'Claim Closed',
     );
   };
 
@@ -126,31 +171,13 @@ export function ClaimDetailsPage() {
     }
     await submitTransition(
       selectedClaim.id,
-      { stage: 'Denied', denialReason, slaPaused: false, notes },
+      { stage: 'Denied', reason: denialReason },
       `Claim Denied — ${denialReason}`,
-      'Escalation letter queued for hospital & member notification',
     );
   };
 
   const handleDownloadAuthPdf = () => {
-    const content = [
-      'CLAIMFLOW — CASHLESS AUTHORISATION LETTER',
-      '========================================',
-      `Claim Number: ${selectedClaim.claimNumber}`,
-      `Stage: ${selectedClaim.stage}`,
-      `Patient: ${selectedClaim.memberName} (${selectedClaim.memberId})`,
-      `Corporate: ${selectedClaim.corporate}`,
-      `Policy: ${selectedClaim.policyNumber} | ${selectedClaim.insurer}`,
-      `Hospital: ${selectedClaim.hospital}`,
-      `Treating Doctor: ${selectedClaim.treatingDoctor}`,
-      `Diagnosis: ${selectedClaim.diagnosis}`,
-      `Estimated Amount: ${formatINR(selectedClaim.estimatedAmount)}`,
-      `Initial Approved: ${formatINR(selectedClaim.initialApprovedAmount)}`,
-      `Final Approved: ${formatINR(selectedClaim.finalApprovedAmount)}`,
-      `Notes: ${selectedClaim.notes}`,
-    ].join('\n');
-    downloadTextFile(`${selectedClaim.claimNumber}-Authorisation.txt`, content);
-    pushToast('success', 'Authorisation summary downloaded.');
+    void downloadAuthorisationPdf(selectedClaim.id);
   };
 
   return (
@@ -316,15 +343,15 @@ export function ClaimDetailsPage() {
                   className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface-container-low px-3.5 py-2.5 font-body text-body-md"
                 >
                   <option value="">Select fixed reason if denying...</option>
-                  <option value="Pre-existing disease waiting period">
+                  <option value="PRE_EXISTING_WAITING_PERIOD">
                     Pre-existing disease waiting period
                   </option>
-                  <option value="Member not in force on admission date">
-                    Member not in force on admission date
-                  </option>
-                  <option value="Non-network hospital admission">
-                    Non-network hospital admission
-                  </option>
+                  <option value="NOT_COVERED_IN_POLICY">Not covered in policy</option>
+                  <option value="EXCLUSION_CLAUSE">Policy exclusion clause</option>
+                  <option value="NON_DISCLOSURE">Non-disclosure of material facts</option>
+                  <option value="NON_NETWORK_HOSPITAL">Non-network hospital admission</option>
+                  <option value="INSUFFICIENT_DOCUMENTS">Insufficient clinical documents</option>
+                  <option value="COVER_EXPIRED">Cover expired on admission date</option>
                 </select>
               </label>
             </div>
@@ -342,27 +369,91 @@ export function ClaimDetailsPage() {
             </label>
 
             <div className="flex flex-wrap items-center gap-gutter-sm pt-2">
-              <button
-                type="button"
-                onClick={() => void handleApproveInitial()}
-                className="px-5 py-2.5 rounded-md bg-success text-on-success font-label text-label-lg shadow-sm hover:opacity-95"
-              >
-                Approve Initial Hold
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleRaiseQuery()}
-                className="px-5 py-2.5 rounded-md bg-warning-container text-on-warning-container font-label text-label-lg hover:opacity-95"
-              >
-                Raise Query (Pause SLA)
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleDeny()}
-                className="px-5 py-2.5 rounded-md bg-light-error text-light-on-error font-label text-label-lg hover:opacity-95"
-              >
-                Deny Claim (Sr. MO)
-              </button>
+              {(selectedClaim.stage === 'Registered' ||
+                selectedClaim.stage === 'Query Raised' ||
+                selectedClaim.stage === 'Closed') && (
+                <button
+                  type="button"
+                  onClick={() => void handleMoveUnderReview()}
+                  className="px-4 py-2.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg hover:opacity-95"
+                >
+                  {selectedClaim.stage === 'Closed'
+                    ? 'Reopen Claim (15d)'
+                    : selectedClaim.stage === 'Query Raised'
+                      ? 'Resume Under Review'
+                      : 'Move to Under Review'}
+                </button>
+              )}
+              {(selectedClaim.stage === 'Under Review' ||
+                selectedClaim.stage === 'Enhancement') && (
+                <button
+                  type="button"
+                  onClick={() => void handleApproveInitial()}
+                  className="px-4 py-2.5 rounded-md bg-success text-on-success font-label text-label-lg shadow-sm hover:opacity-95"
+                >
+                  {selectedClaim.stage === 'Enhancement'
+                    ? 'Approve Enhancement'
+                    : 'Approve Initial Hold'}
+                </button>
+              )}
+              {selectedClaim.stage === 'Under Review' && (
+                <button
+                  type="button"
+                  onClick={() => void handleRaiseQuery()}
+                  className="px-4 py-2.5 rounded-md bg-warning-container text-on-warning-container font-label text-label-lg hover:opacity-95"
+                >
+                  Raise Query (Pause SLA)
+                </button>
+              )}
+              {selectedClaim.stage === 'Initial Approval' && (
+                <button
+                  type="button"
+                  onClick={() => void handleRequestEnhancement()}
+                  className="px-4 py-2.5 rounded-md bg-warning-container text-on-warning-container font-label text-label-lg hover:opacity-95"
+                >
+                  Request Enhancement
+                </button>
+              )}
+              {(selectedClaim.stage === 'Initial Approval' ||
+                selectedClaim.stage === 'Enhancement') && (
+                <button
+                  type="button"
+                  onClick={() => void handleFinalBillReceived()}
+                  className="px-4 py-2.5 rounded-md bg-info-container text-on-info-container font-label text-label-lg hover:opacity-95"
+                >
+                  Mark Final Bill Received
+                </button>
+              )}
+              {selectedClaim.stage === 'Final Bill' && (
+                <button
+                  type="button"
+                  onClick={() => void handleApproveFinal()}
+                  className="px-4 py-2.5 rounded-md bg-success text-on-success font-label text-label-lg hover:opacity-95"
+                >
+                  Approve Final Claim
+                </button>
+              )}
+              {(selectedClaim.stage === 'Finally Approved' ||
+                selectedClaim.stage === 'Denied') && (
+                <button
+                  type="button"
+                  onClick={() => void handleCloseClaim()}
+                  className="px-4 py-2.5 rounded-md border border-light-outline-variant font-label text-label-lg hover:opacity-95"
+                >
+                  Close Claim
+                </button>
+              )}
+              {(selectedClaim.stage === 'Under Review' ||
+                selectedClaim.stage === 'Query Raised' ||
+                selectedClaim.stage === 'Final Bill') && (
+                <button
+                  type="button"
+                  onClick={() => void handleDeny()}
+                  className="px-4 py-2.5 rounded-md bg-light-error text-light-on-error font-label text-label-lg hover:opacity-95"
+                >
+                  Deny Claim (Sr. MO)
+                </button>
+              )}
             </div>
           </div>
 
@@ -444,17 +535,17 @@ export function ClaimDetailsPage() {
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => void downloadFinalBillPdf(selectedClaim.id)}
                 className="px-4 py-2 rounded-md border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm"
               >
-                Print PDF
+                Final Bill PDF
               </button>
               <button
                 type="button"
                 onClick={handleDownloadAuthPdf}
                 className="px-4 py-2 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm"
               >
-                Download File
+                Download Auth PDF
               </button>
             </div>
           </div>

@@ -32,12 +32,25 @@ public class ClaimController {
         return claimService.listClaims(principal);
     }
 
+    @GetMapping("/summary")
+    public List<ClaimService.ClaimDetailView> listClaimDetails(@AuthenticationPrincipal TenantPrincipal principal) {
+        return claimService.listClaimDetails(principal);
+    }
+
     @GetMapping("/{claimId}")
     public ClaimService.ClaimSummary getClaim(
         @AuthenticationPrincipal TenantPrincipal principal,
         @PathVariable Long claimId
     ) {
         return claimService.getClaim(principal, claimId);
+    }
+
+    @GetMapping("/{claimId}/detail")
+    public ClaimService.ClaimDetailView getClaimDetail(
+        @AuthenticationPrincipal TenantPrincipal principal,
+        @PathVariable Long claimId
+    ) {
+        return claimService.getClaimDetail(principal, claimId);
     }
 
     @GetMapping("/{claimId}/history")

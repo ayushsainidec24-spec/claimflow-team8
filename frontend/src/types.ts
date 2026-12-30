@@ -31,10 +31,28 @@ export type ClaimStage =
 
 export type LanguageCode = 'EN' | 'HI' | 'TE';
 
+export type BackendDocumentType =
+  | 'PRE_AUTH_FORM'
+  | 'DISCHARGE_SUMMARY'
+  | 'FINAL_BILL'
+  | 'INVESTIGATION_REPORT'
+  | 'ID_PROOF'
+  | 'ENHANCEMENT_REQUEST'
+  | 'OTHER';
+
+export interface NetworkHospitalOption {
+  id: number;
+  code: string;
+  name: string;
+  city: string;
+}
+
 export interface CashlessClaim {
   id: string;
   claimNumber: string;
   memberId: string;
+  memberDbId?: number;
+  hospitalDbId?: number;
   memberName: string;
   relation: string;
   genderAge: string;
@@ -119,6 +137,8 @@ export interface ClaimDocument {
   docType: string;
   version: number;
   sizeLabel: string;
+  detectedMimeType?: string;
+  sha256?: string;
   uploadedBy: string;
   status: 'Active' | 'Verified' | 'Superseded';
   notes: string;
@@ -153,6 +173,7 @@ export interface RbacRule {
 }
 
 export interface MemberLookupRecord {
+  dbId?: number;
   memberId: string;
   memberName: string;
   relation: string;

@@ -1,24 +1,10 @@
 # ClaimFlow Security Specification
 
-## 1. Data Invariants
-1. **Authentication & Verified Email**: All reads and writes to private workspace records require `request.auth != null` and `request.auth.token.email_verified == true` for writes.
-2. **Owner / Admin Scoping**: Every claim, staff directory record, and RBAC matrix row binds `ownerId == request.auth.uid` on creation and restricts list queries to `resource.data.ownerId == request.auth.uid || isAdmin()`.
-3. **PII Isolation**: Private user profiles (`/users/{userId}`) containing `email` and `mobile` are readable and writable only by `isOwner(userId)` or `isAdmin()`.
-4. **Immutable Audit Trail**: `/claims/{claimId}/auditEvents/{eventId}` is strictly append-only (`allow update, delete: if false`).
-5. **Master Gate on Subcollections**: Access to `auditEvents`, `billItems`, and `documents` validates parent claim ownership via `get(/databases/$(database)/documents/claims/$(claimId))`.
-6. **Terminal State Lock**: Claims with `stage == 'Closed'` reject non-admin updates.
-7. **ID Poisoning & Shadow Field Defense**: All document IDs satisfy `^[a-zA-Z0-9_\-]+$` with `size() <= 128`, and every `create` enforces `hasAll` + `hasOnly` while every `update` enforces `isValid[Entity]` + `affectedKeys().hasOnly(...)`.
-
-## 2. Dirty Dozen Malicious Payloads (All Must Return `PERMISSION_DENIED`)
-1. Unauthenticated write to `/claims/c1` (`request.auth == null`).
-2. Unverified email spoofing admin email `surajknayak957@gmail.com` with `email_verified: false`.
-3. Owner spoofing: creating `/claims/c2` with `ownerId: "victim-uid"`.
-4. Shadow field injection: creating `/claims/c3` with extra field `isApprovedOverride: true`.
-5. Oversized ID poisoning: writing to `/claims/` with a 150-char invalid ID containing `$` or spaces.
-6. Client timestamp forgery: creating `/claims/c4` with `createdAt: Timestamp(2020-01-01)` instead of `request.time`.
-7. Updating immutable `ownerId` or `createdAt` on `/claims/c1`.
-8. Updating a `Closed` claim as a non-admin user.
-9. Modifying or deleting an entry in `/claims/c1/auditEvents/ev1`.
-10. Blanket list query on `/users` by a non-admin user.
-11. Reading another user's `/users/other-uid` document containing PII.
-12. Escalating own role in `/users/{uid}` from `Desk Executive` to `Administrator`.
+## 1. Multi-Company & Role Invariants (Spring Security + JWT)
+1. **Stateless JWT Authentication**: Protected endpoints under `/api/**` (except `/api/auth/login` and `/actuator/health`) require a valid HMAC-SHA256 JWT in `Authorization: Bearer <token>`.
+2. **Server-Derived Tenant Scoping (`company_id`)**: Every business table carries `company_id NOT NULL`. Authenticated requests derive `companyId`, `branchId`, `roleCode`, and `insurerId` exclusively from the verified `TenantPrincipal` in the JWT—never from request bodies or query parameters.
+3. **Cross-Tenant Isolation**: Lookups scoped to another company return `HTTP 404 Not Found` (`"not found"`) without leaking existence.
+4. **Insurer Viewer Scope**: Users with `INSURER_VIEWER` role are read-only and strictly scoped to `company_id` and their assigned `insurer_id`.
+5. **Immutable Audit Trail**: `claim_stage_history` is append-only (`actor_user_id`, `branch_id`, `from_stage`, `to_stage`, `reason`, `transitioned_at`); claims and audit records are never hard-deleted.
+6. **Upload Magic-Byte Validation**: `/api/claims/{claimId}/documents` enforces a 15 MB per-file size cap and verifies PDF, JPEG, and PNG magic bytes regardless of filename extension.
+7. **PII Protection (Annexure A.4)**: Real member CSV exports are gitignored (`local-data/`), and only synthetic non-PII fixtures are used in database seeds, screenshots, and automated tests.
