@@ -13,6 +13,8 @@ services:
     plan: free
     healthCheckPath: /actuator/health
     envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: render
       - key: SPRING_DATASOURCE_URL
         fromDatabase:
           name: claimflow-db
