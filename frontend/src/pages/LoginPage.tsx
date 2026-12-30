@@ -5,10 +5,24 @@ import loginIllustration from '../assets/claimflow_login_medical_portal_illustra
 
 export function LoginPage() {
   const { navigate, signIn, pushToast } = useClaimFlow();
-  const [companyCode, setCompanyCode] = useState('');
+  const [companyCode, setCompanyCode] = useState('AROGYA_MITRA');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const demoAccounts = [
+    { label: 'Admin', email: 'admin@arogyamitra.demo' },
+    { label: 'Desk Exec', email: 'desk@arogyamitra.demo' },
+    { label: 'Medical Officer', email: 'mo@arogyamitra.demo' },
+    { label: 'Senior MO', email: 'smo@arogyamitra.demo' },
+    { label: 'Insurer Viewer', email: 'viewer.alpha@arogyamitra.demo' },
+  ];
+
+  const fillDemo = (demoEmail: string) => {
+    setCompanyCode('AROGYA_MITRA');
+    setEmail(demoEmail);
+    setPassword('ClaimFlow@123');
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -162,6 +176,24 @@ export function LoginPage() {
               <span className="font-label text-label-lg">{submitting ? 'Signing In…' : 'Sign In Securely'}</span>
             </button>
           </form>
+
+          <div className="flex flex-col gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Quick Demo Accounts (AROGYA_MITRA / ClaimFlow@123)
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {demoAccounts.map((acc) => (
+                <button
+                  key={acc.email}
+                  type="button"
+                  onClick={() => fillDemo(acc.email)}
+                  className="px-2.5 py-1 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-label text-label-sm hover:border-light-primary"
+                >
+                  {acc.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <p className="text-center font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
             Need an account? Contact your administrator for access.

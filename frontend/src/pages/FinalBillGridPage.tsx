@@ -6,12 +6,20 @@ import { formatINR, formatINRNoSymbol } from '../lib/format';
 import type { BillCalculationResult, BillLineItem } from '../types';
 
 export function FinalBillGridPage() {
-  const { selectedClaim, billItems, calculateBill, saveBillItemsForClaim, role, pushToast } =
-    useClaimFlow();
+  const {
+    selectedClaim,
+    billItems,
+    calculateBill,
+    saveBillItemsForClaim,
+    downloadFinalBillPdf,
+    role,
+    pushToast,
+  } = useClaimFlow();
   const [localRows, setLocalRows] = useState<BillLineItem[]>([]);
+  const [stayDays, setStayDays] = useState(4);
   const [coPayPercent, setCoPayPercent] = useState(0);
   const [roomLimitPerDay, setRoomLimitPerDay] = useState(0);
-  const [roomChargedPerDay, setRoomChargedPerDay] = useState(0);
+  const [roomChargedPerDay, setRoomChargedPerDay] = useState(5000);
   const [calculation, setCalculation] = useState<BillCalculationResult | null>(null);
   const [calculating, setCalculating] = useState(false);
   const [addingRow, setAddingRow] = useState(false);
@@ -27,9 +35,90 @@ export function FinalBillGridPage() {
     setLocalRows(existing);
     setCoPayPercent(selectedClaim?.coPayPercent ?? 0);
     setRoomLimitPerDay(selectedClaim?.roomRentLimitPerDay ?? 0);
-    setRoomChargedPerDay(selectedClaim?.roomRentPerDay ?? 0);
+    setRoomChargedPerDay(selectedClaim?.roomRentPerDay || 5000);
     setCalculation(null);
-  }, [claimId, selectedClaim]);
+  }, [billItems, claimId, selectedClaim]);
+
+  const loadSampleAmtCase = () => {
+    if (!claimId) {
+      pushToast('warning', 'Select or register a claim first.');
+      return;
+    }
+    const now = new Date().toISOString();
+    setStayDays(4);
+    setRoomLimitPerDay(3000);
+    setRoomChargedPerDay(5000);
+    setLocalRows([
+      {
+        id: 'amt-1',
+        claimId,
+        category: 'Room',
+        description: 'Single Room Rent (4 days @ ₹5,000)',
+        qty: 4,
+        billed: 20000,
+        deducted: 0,
+        reason: '',
+        admissible: 20000,
+        proportion: 1,
+        exemptFromRatio: false,
+        nonPayableDeduction: 0,
+        sortOrder: 1,
+        updatedBy: '',
+        updatedAtIso: now,
+      },
+      {
+        id: 'amt-2',
+        claimId,
+        category: 'Prof. Fees',
+        description: 'Surgeon & Anaesthesia Fees',
+        qty: 1,
+        billed: 45000,
+        deducted: 0,
+        reason: '',
+        admissible: 45000,
+        proportion: 1,
+        exemptFromRatio: false,
+        nonPayableDeduction: 0,
+        sortOrder: 2,
+        updatedBy: '',
+        updatedAtIso: now,
+      },
+      {
+        id: 'amt-3',
+        claimId,
+        category: 'Consumables',
+        description: 'Gloves & Surgical Masks (Non-payable)',
+        qty: 1,
+        billed: 1850,
+        deducted: 0,
+        reason: 'Non-payable',
+        admissible: 0,
+        proportion: 1,
+        exemptFromRatio: true,
+        nonPayableDeduction: 1850,
+        sortOrder: 3,
+        updatedBy: '',
+        updatedAtIso: now,
+      },
+      {
+        id: 'amt-4',
+        claimId,
+        category: 'Pharmacy',
+        description: 'Discharge Medicines',
+        qty: 1,
+        billed: 12400,
+        deducted: 0,
+        reason: '',
+        admissible: 12400,
+        proportion: 1,
+        exemptFromRatio: true,
+        nonPayableDeduction: 0,
+        sortOrder: 4,
+        updatedBy: '',
+        updatedAtIso: now,
+      },
+    ]);
+  };
 
   useEffect(() => {
     if (!claimId || localRows.length === 0) {
@@ -40,9 +129,10 @@ export function FinalBillGridPage() {
     const timer = window.setTimeout(() => {
       setCalculating(true);
       void calculateBill(claimId, localRows, {
-        coPayPercent,
-        roomRentLimitPerDay: roomLimitPerDay,
+        stayDays,
         roomRentPerDay: roomChargedPerDay,
+        roomRentLimitPerDay: roomLimitPerDay > 0 ? roomLimitPerDay : undefined,
+        apply: false,
       })
         .then((result) => {
           if (active) setCalculation(result);
@@ -61,7 +151,7 @@ export function FinalBillGridPage() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [calculateBill, claimId, coPayPercent, localRows, pushToast, roomChargedPerDay, roomLimitPerDay]);
+  }, [calculateBill, claimId, localRows, pushToast, roomChargedPerDay, roomLimitPerDay, stayDays]);
 
   const updateRowField = (
     id: string,
@@ -115,16 +205,16 @@ export function FinalBillGridPage() {
     }
     try {
       const result = await saveBillItemsForClaim(claimId, localRows, {
-        coPayPercent,
-        roomRentLimitPerDay: roomLimitPerDay,
+        stayDays,
         roomRentPerDay: roomChargedPerDay,
+        roomRentLimitPerDay: roomLimitPerDay > 0 ? roomLimitPerDay : undefined,
       });
       setCalculation(result);
     } catch (error) {
       pushToast('error', error instanceof Error ? error.message : 'Final bill approval failed.');
     }
   };
-  const rows = calculation?.items || [];
+  const rows = calculation?.items || localRows;
   const totals = calculation;
 
   return (
@@ -132,17 +222,20 @@ export function FinalBillGridPage() {
       topbarLeft={
         <h1 className="font-headline text-title-md sm:text-title-lg text-light-on-surface dark:text-dark-on-surface truncate">
           Final Bill Processing Sheet •{' '}
-          <span className="font-mono text-light-primary dark:text-dark-primary">{claimId}</span>
+          <span className="font-mono text-light-primary dark:text-dark-primary">
+            {selectedClaim?.claimNumber || claimId}
+          </span>
         </h1>
       }
       topbarRight={
         <div className="flex items-center gap-gutter-sm">
           <button
             type="button"
-            onClick={() => window.print()}
-            className="hidden sm:inline-flex px-4 py-2 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-label text-label-lg whitespace-nowrap"
+            onClick={() => claimId && void downloadFinalBillPdf(claimId)}
+            disabled={!claimId}
+            className="hidden sm:inline-flex px-4 py-2 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface font-label text-label-lg whitespace-nowrap disabled:opacity-50"
           >
-            Print Sheet
+            Download Final Bill PDF
           </button>
           <button
             type="button"
@@ -150,7 +243,7 @@ export function FinalBillGridPage() {
             disabled={calculating || !calculation}
             className="px-4 py-2 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg shadow-sm whitespace-nowrap disabled:opacity-50"
           >
-            Approve Final Bill
+            Apply Final Bill
           </button>
         </div>
       }
@@ -168,49 +261,67 @@ export function FinalBillGridPage() {
                 : `Server proportion factor: ${calculation?.proportionFactor ?? '—'}`}
             </span>
           </div>
-          <div className="flex items-center gap-3 font-mono">
+          <div className="flex flex-wrap items-center gap-3 font-mono">
             <label className="inline-flex items-center gap-1.5">
-              <span>Limit ₹</span>
+              <span>Stay Days</span>
               <input
                 type="number"
-                min={500}
+                min={1}
+                value={stayDays}
+                onChange={(e) => setStayDays(Math.max(1, Number(e.target.value) || 1))}
+                className="w-14 rounded-sm border border-info/30 bg-white/80 text-slate-900 px-1.5 py-0.5 text-xs tabular-nums"
+              />
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <span>Charged ₹</span>
+              <input
+                type="number"
+                min={0}
                 step={500}
-                value={roomLimitPerDay}
-                onChange={(e) => setRoomLimitPerDay(Math.max(500, Number(e.target.value) || 0))}
+                value={roomChargedPerDay}
+                onChange={(e) => setRoomChargedPerDay(Math.max(0, Number(e.target.value) || 0))}
                 className="w-20 rounded-sm border border-info/30 bg-white/80 text-slate-900 px-1.5 py-0.5 text-xs tabular-nums"
               />
             </label>
             <label className="inline-flex items-center gap-1.5">
-              <span>Co-Pay %</span>
+              <span>Limit ₹</span>
               <input
                 type="number"
                 min={0}
-                max={50}
-                value={coPayPercent}
-                onChange={(e) =>
-                  setCoPayPercent(Math.min(50, Math.max(0, Number(e.target.value) || 0)))
-                }
-                className="w-14 rounded-sm border border-info/30 bg-white/80 text-slate-900 px-1.5 py-0.5 text-xs tabular-nums"
+                step={500}
+                value={roomLimitPerDay}
+                onChange={(e) => setRoomLimitPerDay(Math.max(0, Number(e.target.value) || 0))}
+                className="w-20 rounded-sm border border-info/30 bg-white/80 text-slate-900 px-1.5 py-0.5 text-xs tabular-nums"
               />
             </label>
+            <span className="text-xs">Co-Pay: {calculation?.coPayPercent ?? coPayPercent}%</span>
           </div>
         </div>
 
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-gutter-lg items-start">
           {/* AG Grid Style Line-by-Line Table */}
           <div className="xl:col-span-8 rounded-lg bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant shadow-sm overflow-hidden">
-            <div className="px-4 py-3 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+            <div className="px-4 py-3 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
               <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 Deductions and proportions are returned by the backend
               </span>
-              <button
-                type="button"
-                onClick={() => setAddingRow((v) => !v)}
-                className="inline-flex items-center gap-1 px-3 py-1 rounded-sm bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-label-sm whitespace-nowrap"
-              >
-                <Icon name="add" className="text-[16px]" />
-                Add Line
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={loadSampleAmtCase}
+                  className="px-3 py-1 rounded-sm border border-light-outline-variant font-label text-label-sm whitespace-nowrap"
+                >
+                  Load AMT Sample
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddingRow((v) => !v)}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-sm bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-label-sm whitespace-nowrap"
+                >
+                  <Icon name="add" className="text-[16px]" />
+                  Add Line
+                </button>
+              </div>
             </div>
 
             {addingRow && (
@@ -224,10 +335,12 @@ export function FinalBillGridPage() {
                   className="sm:col-span-2 rounded-sm border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface px-2 py-1.5 text-xs"
                 >
                   <option>Room</option>
+                  <option>ICU</option>
                   <option>Prof. Fees</option>
                   <option>Investigations</option>
                   <option>Pharmacy</option>
                   <option>Consumables</option>
+                  <option>Other</option>
                 </select>
                 <input
                   type="text"

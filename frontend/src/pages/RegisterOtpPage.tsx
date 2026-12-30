@@ -109,6 +109,19 @@ export function RegisterOtpPage() {
                 Register a TPA staff member or partner insurer viewer with branch &amp; role
                 assignment.
               </p>
+              <div className="mt-3 rounded-md bg-info-container text-on-info-container px-3.5 py-2.5 font-body text-body-sm flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Note: Staff accounts are provisioned by your TPA Admin. Use <strong>Sign In</strong> with{' '}
+                  <span className="font-mono">AROGYA_MITRA</span> demo accounts.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigate('login')}
+                  className="font-label text-label-sm underline"
+                >
+                  Go to Sign In
+                </button>
+              </div>
             </div>
 
             <form onSubmit={handleProceed} className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">

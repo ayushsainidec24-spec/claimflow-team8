@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { useClaimFlow } from '../context/ClaimFlowContext';
 import { formatINR } from '../lib/format';
-import type { MemberLookupRecord } from '../types';
+import type { BackendDocumentType, MemberLookupRecord } from '../types';
 
 const EMPTY_MEMBER: MemberLookupRecord = {
   memberId: '',
@@ -38,32 +38,50 @@ const STEP_LABELS = [
 ];
 
 export function RegisterClaimPage() {
-  const { navigate, registerNewClaim, searchMembers, user, darkMode, toggleDarkMode, pushToast } =
-    useClaimFlow();
+  const {
+    navigate,
+    registerNewClaim,
+    searchMembers,
+    hospitals,
+    darkMode,
+    toggleDarkMode,
+    pushToast,
+  } = useClaimFlow();
   const [step, setStep] = useState(1);
   const [memberCodeInput, setMemberCodeInput] = useState('');
   const [memberNameInput, setMemberNameInput] = useState('');
-  const [admissionDate, setAdmissionDate] = useState('');
+  const [admissionDate, setAdmissionDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [mobileInput, setMobileInput] = useState('');
   const [member, setMember] = useState<MemberLookupRecord | null>(null);
   const [memberMatches, setMemberMatches] = useState<MemberLookupRecord[]>([]);
   const [searchingMember, setSearchingMember] = useState(false);
-  const [hospitalName, setHospitalName] = useState('');
-  const [rohiniId, setRohiniId] = useState('');
+  const [selectedHospitalId, setSelectedHospitalId] = useState<number>(0);
   const [treatingDoctor, setTreatingDoctor] = useState('');
-  const [roomCategory, setRoomCategory] = useState('');
-  const [roomRentRate, setRoomRentRate] = useState(0);
+  const [roomCategory, setRoomCategory] = useState('Single AC');
+  const [roomRentRate, setRoomRentRate] = useState(5000);
   const [diagnosis, setDiagnosis] = useState('');
   const [treatmentLine, setTreatmentLine] = useState('');
   const [estimatedRaw, setEstimatedRaw] = useState('');
   const [uploadedFiles, setUploadedFiles] = useState<
-    { fileName: string; sizeLabel: string; docType: string }[]
+    { file: File; fileName: string; sizeLabel: string; docType: BackendDocumentType }[]
   >([]);
+  const [submittedClaimId, setSubmittedClaimId] = useState<string>('');
   const [submittedClaimNumber, setSubmittedClaimNumber] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    if (!selectedHospitalId && hospitals.length > 0) {
+      setSelectedHospitalId(hospitals[0].id);
+    }
+  }, [hospitals, selectedHospitalId]);
+
   const matchedMember = member || EMPTY_MEMBER;
-  const selectedHospital = { name: hospitalName, shortName: hospitalName, rohiniId };
+  const chosenHospital = hospitals.find((h) => h.id === selectedHospitalId);
+  const selectedHospital = {
+    name: chosenHospital ? `${chosenHospital.name} (${chosenHospital.city})` : '',
+    shortName: chosenHospital?.name || '',
+    rohiniId: chosenHospital?.code || '',
+  };
   const selectedRoom = { label: roomCategory, rate: roomRentRate };
   const estimatedAmount = Math.max(0, Number(estimatedRaw.replace(/[^0-9.]/g, '')) || 0);
 
@@ -99,9 +117,12 @@ export function RegisterClaimPage() {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
     const added = files.map((f) => ({
+      file: f,
       fileName: f.name,
       sizeLabel: `${Math.max(0.1, f.size / (1024 * 1024)).toFixed(1)} MB`,
-      docType: f.name.toLowerCase().includes('report') ? 'Investigation Report' : 'Pre-Auth Form',
+      docType: (f.name.toLowerCase().includes('report')
+        ? 'INVESTIGATION_REPORT'
+        : 'PRE_AUTH_FORM') as BackendDocumentType,
     }));
     setUploadedFiles((prev) => [...prev, ...added]);
     pushToast('success', `${added.length} document(s) attached.`);
@@ -109,46 +130,30 @@ export function RegisterClaimPage() {
   };
 
   const handleSubmitClaim = async () => {
-    if (!member) {
+    if (!member?.dbId) {
       pushToast('warning', 'Search and select a member before registering the claim.');
+      return;
+    }
+    if (!selectedHospitalId) {
+      pushToast('warning', 'Select a network hospital in Step 3.');
+      return;
+    }
+    if (!admissionDate || !diagnosis.trim() || !treatmentLine.trim()) {
+      pushToast('warning', 'Admission date, diagnosis, and planned treatment are required.');
       return;
     }
     try {
       const created = await registerNewClaim(
-      {
-        memberId: matchedMember.memberId,
-        memberName: matchedMember.memberName,
-        relation: matchedMember.relation,
-        genderAge: matchedMember.genderAge,
-        corporate: matchedMember.corporate,
-        employeeNo: matchedMember.employeeNo,
-        coverWindow: matchedMember.coverWindow,
-        policyNumber: matchedMember.policyNumber,
-        insurer: matchedMember.insurer,
-        hospital: selectedHospital.name,
-        rohiniId: selectedHospital.rohiniId,
-        treatingDoctor,
-        roomCategory: selectedRoom.label.split(' (')[0],
-        roomRentPerDay: selectedRoom.rate,
-        roomRentLimitPerDay: matchedMember.roomRentLimitPerDay,
-        totalSumInsured: matchedMember.totalSumInsured,
-        availableFloater: matchedMember.availableFloater,
-        admissionDate,
-        diagnosis,
-        treatmentLine,
-        estimatedAmount,
-        initialApprovedAmount: 0,
-        finalApprovedAmount: 0,
-        coPayPercent: matchedMember.coPayPercent,
-        stage: 'Registered',
-        slaMinutesElapsed: 1,
-        slaPaused: false,
-        denialReason: '',
-        notes: '',
-        branch: user?.branch || '',
-      },
-      uploadedFiles,
+        {
+          memberId: member.dbId,
+          hospitalId: selectedHospitalId,
+          admissionDate,
+          diagnosis: diagnosis.trim(),
+          plannedTreatment: treatmentLine.trim(),
+        },
+        uploadedFiles.map(({ file, docType }) => ({ file, docType })),
       );
+      setSubmittedClaimId(created.id);
       setSubmittedClaimNumber(created.claimNumber);
       setStep(9);
     } catch (error) {
@@ -235,7 +240,9 @@ export function RegisterClaimPage() {
                     Step 1: Search &amp; Verify Member Cover
                   </h1>
                   <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    Verify member cover against the Spring Boot member directory.
+                    Verify member cover against the Spring Boot member directory (seeded demo IDs:{' '}
+                    <span className="font-mono">DEMO-MEM-001</span> or expired{' '}
+                    <span className="font-mono">DEMO-MEM-EXP</span>).
                   </p>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
@@ -385,21 +392,27 @@ export function RegisterClaimPage() {
                 </h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
                   <label className="flex flex-col gap-1.5">
-                    <span className="font-label text-label-lg">Hospital</span>
-                    <input
-                      type="text"
-                      value={hospitalName}
-                      onChange={(e) => setHospitalName(e.target.value)}
+                    <span className="font-label text-label-lg">Network Hospital</span>
+                    <select
+                      value={selectedHospitalId}
+                      onChange={(e) => setSelectedHospitalId(Number(e.target.value))}
                       className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface-container-low px-3 py-2.5"
-                    />
+                    >
+                      {hospitals.length === 0 && <option value={0}>No active network hospitals loaded</option>}
+                      {hospitals.map((h) => (
+                        <option key={h.id} value={h.id}>
+                          {h.name} ({h.city})
+                        </option>
+                      ))}
+                    </select>
                   </label>
                   <label className="flex flex-col gap-1.5">
-                    <span className="font-label text-label-lg">ROHINI ID</span>
+                    <span className="font-label text-label-lg">Hospital Code</span>
                     <input
                       type="text"
-                      value={rohiniId}
-                      onChange={(e) => setRohiniId(e.target.value)}
-                      className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface-container-low px-3 py-2.5 font-mono"
+                      value={selectedHospital.rohiniId}
+                      readOnly
+                      className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container px-3 py-2.5 font-mono"
                     />
                   </label>
                   <label className="flex flex-col gap-1.5">
@@ -580,7 +593,7 @@ export function RegisterClaimPage() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => navigate('claim-details', submittedClaimNumber || undefined)}
+                  onClick={() => navigate('claim-details', submittedClaimId || undefined)}
                   className="px-5 py-2.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg"
                 >
                   Open Claim Details
