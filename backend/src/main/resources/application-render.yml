@@ -1,0 +1,10 @@
+management:
+  health:
+    redis:
+      enabled: false
+    rabbit:
+      enabled: false
+
+app:
+  documents:
+    storage-dir: ${APP_DOCUMENTS_STORAGE_DIR:/tmp/claimflow-uploads}

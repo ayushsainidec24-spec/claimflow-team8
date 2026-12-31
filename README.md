@@ -55,7 +55,20 @@ cd frontend
 npm install
 npm run dev
 ```
-Frontend runs on `http://localhost:5173`.
+Frontend runs on `http://localhost:3000`.
+
+## Demo Login Credentials (Evaluation & Local Testing)
+- **Company Code:** `AROGYA_MITRA`
+- **Password (all demo users):** `ClaimFlow@123`
+- **Seeded Accounts:**
+  - `admin@arogyamitra.demo` (`ADMIN` — full workspace & CSV loader)
+  - `desk@arogyamitra.demo` (`DESK_EXECUTIVE` — claim registration, uploads, bills)
+  - `mo@arogyamitra.demo` (`MEDICAL_OFFICER` — review, query, approval up to ₹2,00,000)
+  - `smo@arogyamitra.demo` (`SENIOR_MEDICAL_OFFICER` — approvals > ₹2,00,000 & denials)
+  - `viewer.alpha@arogyamitra.demo` (`INSURER_VIEWER` — read-only, scoped to `INS-ALPHA`)
+- **Synthetic Demo Members (No Client PII):**
+  - `DEMO-MEM-001` (active cover `2026-04-01` to `2027-03-31`, `₹3,00,000` floater, `1%` room limit, `10%` co-pay)
+  - `DEMO-MEM-EXP` (expired cover `2025-04-01` to `2026-03-31`, for cover-rejection testing)
 
 ## Team & Module Ownership (Team No 8)
 | Module | Scope | Primary Owner |
